@@ -44,6 +44,11 @@
     firstTimeSetupModal: document.getElementById("firstTimeSetupModal"),
     firstTimeSetupMsg: document.getElementById("firstTimeSetupMsg"),
     dismissSetupModalBtn: document.getElementById("dismissSetupModalBtn"),
+    appLogSourceSelect: document.getElementById("appLogSourceSelect"),
+    clearAppLogsBtn: document.getElementById("clearAppLogsBtn"),
+    appLogHighlights: document.getElementById("appLogHighlights"),
+    appLogHighlightList: document.getElementById("appLogHighlightList"),
+    appLogContainer: document.getElementById("appLogContainer"),
   };
 
   let latestData = null;
@@ -362,7 +367,13 @@
       els.stepServiceCard.classList.remove("step-done");
     }
 
-    if (state.tunnel_running) {
+    if (state.tunnel_status === "starting") {
+      els.toggleTunnelBtn.textContent = "Stop Tunnel";
+      els.toggleTunnelBtn.className = "btn btn-danger";
+      els.stepTunnelCard.classList.remove("step-done");
+      els.dnsVerifiedBadge.textContent = `Starting (${state.tunnel_stage})...`;
+      els.dnsVerifiedBadge.className = "badge badge-amber";
+    } else if (state.tunnel_running) {
       els.toggleTunnelBtn.textContent = "Stop Tunnel";
       els.toggleTunnelBtn.className = "btn btn-danger";
       els.stepTunnelCard.classList.add("step-done");
@@ -372,7 +383,12 @@
       els.toggleTunnelBtn.textContent = "Start Tunnel";
       els.toggleTunnelBtn.className = "btn btn-secondary";
       els.stepTunnelCard.classList.remove("step-done");
-      els.dnsVerifiedBadge.className = "badge badge-muted hidden";
+      if (state.tunnel_status === "error" && state.tunnel_error) {
+        els.dnsVerifiedBadge.textContent = `Error: ${state.tunnel_error}`;
+        els.dnsVerifiedBadge.className = "badge badge-red";
+      } else {
+        els.dnsVerifiedBadge.className = "badge badge-muted hidden";
+      }
     }
 
     const displayUrl = state.short_url || state.active_url || "";
@@ -401,9 +417,79 @@
     }
   }
 
+  async function fetchWithTimeout(url, opts = {}, timeoutMs = 4500) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+    try {
+      return await fetch(url, { ...opts, signal: ctrl.signal });
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  function classifyLogLine(line) {
+    if (/(\[ERROR\]|\[!\]|error:|failed|nxdomain|exception|fatal|timeout)/i.test(line)) {
+      return "log-error";
+    }
+    if (/(\[WARN\]|warning:|fallback|paused|slowed)/i.test(line)) {
+      return "log-warn";
+    }
+    if (/(\[OK\]|\[+\]|ready|verified|started|complete)/i.test(line)) {
+      return "log-ok";
+    }
+    return "log-info";
+  }
+
+  async function refreshLogs() {
+    try {
+      const src = els.appLogSourceSelect ? els.appLogSourceSelect.value : "app";
+      const res = await fetchWithTimeout(`./api/logs.php?source=${encodeURIComponent(src)}`);
+      if (!res.ok) return;
+      const data = await res.json();
+
+      els.appLogHighlightList.textContent = "";
+      const errs = data.highlights?.errors || [];
+      const warns = data.highlights?.warnings || [];
+      if (errs.length === 0 && warns.length === 0) {
+        els.appLogHighlights.classList.add("hidden");
+      } else {
+        els.appLogHighlights.classList.remove("hidden");
+        for (const e of errs) {
+          const li = document.createElement("li");
+          li.className = "highlight-error";
+          li.textContent = e;
+          els.appLogHighlightList.appendChild(li);
+        }
+        for (const w of warns) {
+          const li = document.createElement("li");
+          li.className = "highlight-warn";
+          li.textContent = w;
+          els.appLogHighlightList.appendChild(li);
+        }
+      }
+
+      els.appLogContainer.textContent = "";
+      const lines = String(data.content || "").split(/\r?\n/).filter((l) => l.trim() !== "");
+      if (lines.length === 0) {
+        const div = document.createElement("div");
+        div.className = "log-line log-info";
+        div.textContent = "No log entries yet.";
+        els.appLogContainer.appendChild(div);
+      } else {
+        for (const line of lines) {
+          const div = document.createElement("div");
+          div.className = `log-line ${classifyLogLine(line)}`;
+          div.textContent = line;
+          els.appLogContainer.appendChild(div);
+        }
+        els.appLogContainer.scrollTop = els.appLogContainer.scrollHeight;
+      }
+    } catch (_) {}
+  }
+
   async function refreshControl() {
     try {
-      const res = await fetch("./api/control.php");
+      const res = await fetchWithTimeout("./api/control.php");
       if (!res.ok) return;
       renderControlState(await res.json());
     } catch (_) {}
@@ -419,18 +505,13 @@
   });
 
   els.toggleTunnelBtn.addEventListener("click", async () => {
-    if (controlState?.tunnel_running) {
+    if (controlState?.tunnel_running || controlState?.tunnel_status === "starting") {
       if (await controlAction("stop_tunnel")) showToast("Tunnel stopped");
     } else {
       const provider = els.tunnelProviderSelect.value || "auto";
-      els.toggleTunnelBtn.disabled = true;
-      showToast(`Starting tunnel (${provider}) & verifying DNS...`);
-      try {
-        const res = await controlAction("start_tunnel", { provider });
-        if (res) showToast(res.note || `Tunnel ready (${res.tunnel_provider})`);
-      } finally {
-        els.toggleTunnelBtn.disabled = false;
-      }
+      showToast(`Starting tunnel (${provider}) — watch Live Logs below`);
+      await controlAction("start_tunnel", { provider });
+      refreshLogs();
     }
   });
 
@@ -497,14 +578,30 @@
     });
   }
 
-  refreshControl();
-  refreshAnalytics();
+  if (els.appLogSourceSelect) {
+    els.appLogSourceSelect.addEventListener("change", refreshLogs);
+  }
+  if (els.clearAppLogsBtn) {
+    els.clearAppLogsBtn.addEventListener("click", async () => {
+      const res = await fetchWithTimeout("./api/logs.php?action=clear", { method: "POST" });
+      if (res.ok) {
+        showToast("App logs cleared");
+        refreshLogs();
+      }
+    });
+  }
+
+  async function pollLoop() {
+    if (els.autoRefresh.checked || controlState?.tunnel_status === "starting") {
+      await refreshControl();
+      await refreshLogs();
+      await refreshAnalytics();
+    }
+    const delay = controlState?.tunnel_status === "starting" ? 1000 : 2500;
+    setTimeout(pollLoop, delay);
+  }
+
   refreshPages();
   checkSetupPopup();
-  setInterval(() => {
-    if (els.autoRefresh.checked) {
-      refreshControl();
-      refreshAnalytics();
-    }
-  }, 2500);
+  pollLoop();
 })();

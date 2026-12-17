@@ -185,6 +185,30 @@
 
       <div id="pagesList" class="pages-list"></div>
     </section>
+
+    <section class="panel">
+      <div class="panel-header">
+        <div>
+          <h2>Live Logs &amp; Highlighted Errors</h2>
+          <p class="subtitle">Real-time service, tunnel, and setup diagnostics without UI blocking</p>
+        </div>
+        <div class="step-row">
+          <select id="appLogSourceSelect" class="provider-select" aria-label="Log Source">
+            <option value="app">App Activity (app.log)</option>
+            <option value="cf">Cloudflare (cf.log)</option>
+            <option value="ssh">SSH Tunnel (ssh_tunnel.log)</option>
+            <option value="setup">Setup (setup.log)</option>
+          </select>
+          <button id="clearAppLogsBtn" class="btn btn-secondary" type="button">Clear App Logs</button>
+        </div>
+      </div>
+      <div id="appLogHighlights" class="error-callout hidden" style="padding: 12px; border-radius: 8px; margin-bottom: 12px;">
+        <ul id="appLogHighlightList" class="highlight-list"></ul>
+      </div>
+      <div id="appLogContainer" class="setup-log-lines">
+        <div class="log-line log-info">Waiting for activity logs...</div>
+      </div>
+    </section>
   </main>
   </div>
 

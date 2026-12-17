@@ -15,6 +15,7 @@ const phpFiles = [
   'public/lib/logger.php',
   'dashboard/api/analytics.php',
   'dashboard/api/control.php',
+  'dashboard/api/logs.php',
   'dashboard/api/pages.php',
   'dashboard/api/setup.php',
   'dashboard/lib/system.php',
@@ -49,9 +50,19 @@ test('dashboard/api/control.php returns valid control state JSON', { skip: !hasP
   const parsed = JSON.parse(res.stdout);
   assert.equal(typeof parsed.service_running, 'boolean');
   assert.equal(typeof parsed.tunnel_running, 'boolean');
+  assert.equal(typeof parsed.tunnel_status, 'string');
   assert.equal(typeof parsed.dns_verified, 'boolean');
   assert.equal(typeof parsed.tunnel_provider, 'string');
   assert.equal(typeof parsed.tracking_enabled, 'boolean');
+});
+
+test('dashboard/api/logs.php returns valid logs and highlights JSON', { skip: !hasPhp && 'php binary not installed on PATH' }, () => {
+  const res = spawnSync('php', ['dashboard/api/logs.php'], { encoding: 'utf8' });
+  assert.equal(res.status, 0, res.stderr);
+  const parsed = JSON.parse(res.stdout);
+  assert.equal(parsed.source, 'app');
+  assert.ok(parsed.highlights && Array.isArray(parsed.highlights.errors));
+  assert.ok(Array.isArray(parsed.highlights.warnings));
 });
 
 test('dashboard/api/setup.php detects OS and returns prerequisite status', { skip: !hasPhp && 'php binary not installed on PATH' }, () => {
