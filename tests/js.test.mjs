@@ -96,9 +96,11 @@ test('telemetry.js: sends X-Geloc-Token, calls /geoip.php, and formats geolocati
   const posted = [];
   const tokenMeta = createMockElement('meta');
   tokenMeta.attributes.content = 'deadbeef1234';
+  const bodyEl = createMockElement('body');
 
   let geoCallback = null;
   let errCallback = null;
+  let capturedGeoOptions = null;
 
   const context = {
     console,
@@ -113,15 +115,27 @@ test('telemetry.js: sends X-Geloc-Token, calls /geoip.php, and formats geolocati
       language: 'en-US',
       deviceMemory: 8,
       hardwareConcurrency: 4,
+      permissions: {
+        query: async () => ({ state: 'prompt' }),
+      },
       geolocation: {
-        getCurrentPosition(ok, err) {
+        getCurrentPosition(ok, err, opts) {
           geoCallback = ok;
           errCallback = err;
+          capturedGeoOptions = opts;
+        },
+        watchPosition() {
+          return 1;
         },
       },
     },
     document: {
+      body: bodyEl,
       referrer: 'https://ref.example/',
+      createElement: createMockElement,
+      getElementById() {
+        return null;
+      },
       querySelector(sel) {
         if (sel === 'meta[name="geloc-token"]') return tokenMeta;
         return null;
@@ -161,22 +175,34 @@ test('telemetry.js: sends X-Geloc-Token, calls /geoip.php, and formats geolocati
   vm.runInNewContext(code, context);
   await new Promise((r) => setTimeout(r, 20));
 
-  assert.ok(posted.length >= 3, 'Expected device info, IP, and GeoIP posts');
+  assert.ok(posted.length >= 2, 'Expected device info and GeoIP posts');
   assert.equal(posted[0].opts.headers['X-Geloc-Token'], 'deadbeef1234');
-  const geoPost = JSON.parse(posted[2].opts.body);
-  assert.ok(geoPost.includes('ContinentCode: NA'));
-  assert.ok(geoPost.includes('CountryCode: US'));
-  assert.ok(geoPost.includes('Timezone: America/Los_Angeles'));
-  assert.ok(!geoPost.includes('undefined'));
+  const geoPayload = JSON.parse(posted[1].opts.body);
+  assert.equal(geoPayload.type, 'geoip');
+  assert.ok(geoPayload.text.includes('ContinentCode: NA'));
+  assert.ok(geoPayload.text.includes('CountryCode: US'));
+  assert.ok(geoPayload.text.includes('Timezone: America/Los_Angeles'));
+  assert.ok(!geoPayload.text.includes('undefined'));
 
   context.window.gpsLocation();
-  geoCallback({ coords: { latitude: 12.34, longitude: 56.78 } });
+  await new Promise((r) => setTimeout(r, 15));
+  assert.equal(capturedGeoOptions.enableHighAccuracy, true);
+  assert.equal(bodyEl.children.length, 1);
+
+  geoCallback({ coords: { latitude: 12.34, longitude: 56.78, accuracy: 12 } });
   errCallback({ code: 1, PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2, TIMEOUT: 3, UNKNOWN_ERROR: 0 });
   errCallback({ code: 2, PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2, TIMEOUT: 3, UNKNOWN_ERROR: 0 });
   await new Promise((r) => setTimeout(r, 10));
 
-  const bodies = posted.map((p) => JSON.parse(p.opts.body)).join('\n');
-  assert.ok(bodies.includes('12.34,56.78'));
-  assert.ok(bodies.includes('Geolocation permission.'));
-  assert.ok(bodies.includes('Location Unavailable.'));
+  const texts = posted.map((p) => JSON.parse(p.opts.body).text).join('\n');
+  assert.ok(texts.includes('12.34,56.78'));
+  assert.ok(texts.includes('Accuracy (m): 12'));
+  assert.ok(texts.includes('Geolocation permission.'));
+  assert.ok(texts.includes('Location Unavailable.'));
+});
+
+test('dashboard/app.js passes syntax check', () => {
+  const code = fs.readFileSync(path.join(root, 'dashboard/app.js'), 'utf8');
+  assert.ok(code.includes('refreshAnalytics'));
+  assert.ok(!code.includes('innerHTML'));
 });

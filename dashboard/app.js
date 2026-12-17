@@ -1,0 +1,318 @@
+(function () {
+  "use strict";
+
+  const els = {
+    tunnelBadge: document.getElementById("tunnelBadge"),
+    autoRefresh: document.getElementById("autoRefresh"),
+    clearLogsBtn: document.getElementById("clearLogsBtn"),
+    kpiVisitors: document.getElementById("kpiVisitors"),
+    kpiGps: document.getElementById("kpiGps"),
+    kpiIps: document.getElementById("kpiIps"),
+    kpiCountries: document.getElementById("kpiCountries"),
+    kpiEvents: document.getElementById("kpiEvents"),
+    countriesList: document.getElementById("countriesList"),
+    ispsList: document.getElementById("ispsList"),
+    searchInput: document.getElementById("searchInput"),
+    sessionsBody: document.getElementById("sessionsBody"),
+    sessionDrawer: document.getElementById("sessionDrawer"),
+    drawerTitle: document.getElementById("drawerTitle"),
+    drawerContent: document.getElementById("drawerContent"),
+    closeDrawerBtn: document.getElementById("closeDrawerBtn"),
+    activePageBadge: document.getElementById("activePageBadge"),
+    dropZone: document.getElementById("dropZone"),
+    pageFileInput: document.getElementById("pageFileInput"),
+    browsePageBtn: document.getElementById("browsePageBtn"),
+    pagesList: document.getElementById("pagesList"),
+    toast: document.getElementById("toast"),
+  };
+
+  let latestData = null;
+
+  function showToast(msg) {
+    els.toast.textContent = msg;
+    els.toast.classList.remove("hidden");
+    setTimeout(() => els.toast.classList.add("hidden"), 3000);
+  }
+
+  function renderBreakdown(container, mapObj, emptyText) {
+    container.textContent = "";
+    const entries = Object.entries(mapObj || {});
+    if (entries.length === 0) {
+      const p = document.createElement("p");
+      p.className = "empty";
+      p.textContent = emptyText;
+      container.appendChild(p);
+      return;
+    }
+    for (const [label, count] of entries.slice(0, 8)) {
+      const row = document.createElement("div");
+      row.className = "breakdown-row";
+      const nameSpan = document.createElement("span");
+      nameSpan.textContent = label;
+      const countStrong = document.createElement("strong");
+      countStrong.textContent = String(count);
+      row.appendChild(nameSpan);
+      row.appendChild(countStrong);
+      container.appendChild(row);
+    }
+  }
+
+  function statusBadge(status) {
+    const span = document.createElement("span");
+    span.className = "badge " + (status === "granted" ? "badge-green" : status === "denied" ? "badge-red" : "badge-amber");
+    span.textContent = status || "pending";
+    return span;
+  }
+
+  function openDrawer(session) {
+    els.drawerTitle.textContent = `Session ${session.visitor_id}`;
+    els.drawerContent.textContent = "";
+
+    const sections = [
+      { title: "Device & Browser", value: JSON.stringify(session.device || { user_agent: session.user_agent }, null, 2) },
+      { title: "GeoIP & Network", value: JSON.stringify(session.geoip || {}, null, 2) },
+      { title: "GPS History", value: JSON.stringify(session.gps_history || [], null, 2) },
+      { title: "Raw Event Timeline", value: (session.events || []).map((e) => `[${e.ts}] (${e.event})\n${e.text}`).join("\n---\n") },
+    ];
+
+    for (const sec of sections) {
+      const box = document.createElement("div");
+      box.className = "detail-box";
+      const h3 = document.createElement("h3");
+      h3.textContent = sec.title;
+      const pre = document.createElement("pre");
+      pre.textContent = sec.value || "(empty)";
+      box.appendChild(h3);
+      box.appendChild(pre);
+      els.drawerContent.appendChild(box);
+    }
+
+    els.sessionDrawer.classList.remove("hidden");
+  }
+
+  function renderSessions() {
+    if (!latestData) return;
+    const q = (els.searchInput.value || "").trim().toLowerCase();
+    const sessions = (latestData.sessions || []).filter((s) => {
+      if (!q) return true;
+      const hay = [
+        s.visitor_id,
+        s.ip,
+        s.user_agent,
+        s.geoip?.country,
+        s.geoip?.city,
+        s.geoip?.isp,
+      ].join(" ").toLowerCase();
+      return hay.includes(q);
+    });
+
+    els.sessionsBody.textContent = "";
+    if (sessions.length === 0) {
+      const tr = document.createElement("tr");
+      const td = document.createElement("td");
+      td.colSpan = 8;
+      td.className = "empty";
+      td.textContent = "No matching visitor sessions.";
+      tr.appendChild(td);
+      els.sessionsBody.appendChild(tr);
+      return;
+    }
+
+    for (const s of sessions) {
+      const tr = document.createElement("tr");
+
+      const tdId = document.createElement("td");
+      tdId.textContent = s.visitor_id;
+
+      const tdIp = document.createElement("td");
+      tdIp.textContent = s.ip || "—";
+
+      const tdLoc = document.createElement("td");
+      const locParts = [s.geoip?.city, s.geoip?.country].filter(Boolean);
+      tdLoc.textContent = locParts.length ? locParts.join(", ") : "—";
+
+      const tdIsp = document.createElement("td");
+      tdIsp.textContent = s.geoip?.isp || "—";
+
+      const tdGps = document.createElement("td");
+      if (s.gps && s.gps.lat !== undefined && s.gps.lon !== undefined) {
+        const a = document.createElement("a");
+        a.href = `https://www.google.com/maps/place/${encodeURIComponent(s.gps.lat)},${encodeURIComponent(s.gps.lon)}`;
+        a.target = "_blank";
+        a.rel = "noopener noreferrer";
+        a.style.color = "#6ee7b7";
+        const acc = s.gps.accuracy ? ` (±${Math.round(Number(s.gps.accuracy))}m)` : "";
+        a.textContent = `${s.gps.lat}, ${s.gps.lon}${acc}`;
+        tdGps.appendChild(a);
+      } else {
+        tdGps.textContent = "—";
+      }
+
+      const tdStatus = document.createElement("td");
+      tdStatus.appendChild(statusBadge(s.location_status));
+
+      const tdSeen = document.createElement("td");
+      tdSeen.textContent = s.last_seen ? new Date(s.last_seen).toLocaleTimeString() : "—";
+
+      const tdAction = document.createElement("td");
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "btn btn-secondary btn-sm";
+      btn.textContent = "Inspect";
+      btn.addEventListener("click", () => openDrawer(s));
+      tdAction.appendChild(btn);
+
+      tr.append(tdId, tdIp, tdLoc, tdIsp, tdGps, tdStatus, tdSeen, tdAction);
+      els.sessionsBody.appendChild(tr);
+    }
+  }
+
+  async function refreshAnalytics() {
+    try {
+      const res = await fetch("./api/analytics.php");
+      if (!res.ok) return;
+      latestData = await res.json();
+
+      els.kpiVisitors.textContent = String(latestData.kpis.unique_visitors);
+      els.kpiGps.textContent = String(latestData.kpis.gps_captures);
+      els.kpiIps.textContent = String(latestData.kpis.unique_ips);
+      els.kpiCountries.textContent = String(latestData.kpis.countries_count);
+      els.kpiEvents.textContent = String(latestData.kpis.total_events);
+
+      if (latestData.status.forwarding_link) {
+        els.tunnelBadge.textContent = latestData.status.forwarding_link;
+        els.tunnelBadge.className = "badge badge-green";
+      } else {
+        els.tunnelBadge.textContent = "Local Mode";
+        els.tunnelBadge.className = "badge badge-muted";
+      }
+      els.activePageBadge.textContent = `Active: ${latestData.status.active_page}`;
+
+      renderBreakdown(els.countriesList, latestData.breakdowns.countries, "No GeoIP data yet.");
+      renderBreakdown(els.ispsList, latestData.breakdowns.isps, "No ISP data yet.");
+      renderSessions();
+    } catch (_) {}
+  }
+
+  async function refreshPages() {
+    try {
+      const res = await fetch("./api/pages.php");
+      if (!res.ok) return;
+      const data = await res.json();
+      els.activePageBadge.textContent = `Active: ${data.active}`;
+      els.pagesList.textContent = "";
+
+      for (const page of data.pages || []) {
+        const item = document.createElement("div");
+        item.className = "page-item";
+
+        const meta = document.createElement("div");
+        meta.className = "page-meta";
+        const title = document.createElement("strong");
+        title.textContent = page.name;
+        const sub = document.createElement("span");
+        sub.className = "subtitle";
+        sub.textContent = `${page.filename} • ${(page.size / 1024).toFixed(1)} KB`;
+        meta.append(title, sub);
+
+        const actions = document.createElement("div");
+        actions.className = "page-actions";
+
+        if (page.active) {
+          const badge = document.createElement("span");
+          badge.className = "badge badge-green";
+          badge.textContent = "Active";
+          actions.appendChild(badge);
+        } else {
+          const actBtn = document.createElement("button");
+          actBtn.type = "button";
+          actBtn.className = "btn btn-sm";
+          actBtn.textContent = "Activate";
+          actBtn.addEventListener("click", async () => {
+            const r = await fetch("./api/pages.php?action=activate", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ id: page.id }),
+            });
+            if (r.ok) {
+              showToast(`Activated "${page.name}"`);
+              refreshPages();
+              refreshAnalytics();
+            }
+          });
+          actions.appendChild(actBtn);
+        }
+
+        if (!page.builtin) {
+          const delBtn = document.createElement("button");
+          delBtn.type = "button";
+          delBtn.className = "btn btn-danger btn-sm";
+          delBtn.textContent = "Delete";
+          delBtn.addEventListener("click", async () => {
+            const r = await fetch("./api/pages.php?action=delete", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ id: page.id }),
+            });
+            if (r.ok) {
+              showToast(`Deleted "${page.name}"`);
+              refreshPages();
+            }
+          });
+          actions.appendChild(delBtn);
+        }
+
+        item.append(meta, actions);
+        els.pagesList.appendChild(item);
+      }
+    } catch (_) {}
+  }
+
+  async function uploadPageFile(file) {
+    if (!file) return;
+    const form = new FormData();
+    form.append("page", file);
+    const res = await fetch("./api/pages.php?action=upload", { method: "POST", body: form });
+    const data = await res.json();
+    if (res.ok && data.ok) {
+      showToast(`Uploaded ${data.filename}`);
+      refreshPages();
+    } else {
+      showToast(`Upload failed: ${data.error || "unknown error"}`);
+    }
+  }
+
+  els.searchInput.addEventListener("input", renderSessions);
+  els.closeDrawerBtn.addEventListener("click", () => els.sessionDrawer.classList.add("hidden"));
+  els.clearLogsBtn.addEventListener("click", async () => {
+    if (!confirm("Clear all captured session logs?")) return;
+    const res = await fetch("./api/analytics.php?action=clear", { method: "POST" });
+    if (res.ok) {
+      showToast("Logs cleared");
+      refreshAnalytics();
+    }
+  });
+
+  els.browsePageBtn.addEventListener("click", () => els.pageFileInput.click());
+  els.pageFileInput.addEventListener("change", (e) => uploadPageFile(e.target.files[0]));
+  els.dropZone.addEventListener("dragover", (e) => {
+    e.preventDefault();
+    els.dropZone.classList.add("dragover");
+  });
+  els.dropZone.addEventListener("dragleave", () => els.dropZone.classList.remove("dragover"));
+  els.dropZone.addEventListener("drop", (e) => {
+    e.preventDefault();
+    els.dropZone.classList.remove("dragover");
+    if (e.dataTransfer.files.length) {
+      uploadPageFile(e.dataTransfer.files[0]);
+    }
+  });
+
+  refreshAnalytics();
+  refreshPages();
+  setInterval(() => {
+    if (els.autoRefresh.checked) {
+      refreshAnalytics();
+    }
+  }, 2500);
+})();

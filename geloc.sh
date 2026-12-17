@@ -5,9 +5,12 @@
 PHP_PID=""
 CF_PID=""
 TAIL_PID=""
+UI_PID=""
 CLOUDFLARED_VERSION="2026.12.0"
 SERVER_MODE=""
 CUSTOM_PORT=""
+UI_PORT=9090
+ENABLE_UI=true
 NON_INTERACTIVE=false
 
 trap 'printf "\n";stop' 2
@@ -20,6 +23,8 @@ Options:
   --local              Run local PHP server without Cloudflare tunnel (default port: 8080)
   --tunnel             Run PHP server behind Cloudflare Quick Tunnel (default port: 3333)
   --port <N>           Override local PHP server port (1-65535)
+  --ui-port <N>        Override operator Web UI dashboard port (default: 9090)
+  --no-ui              Disable the operator Web UI dashboard server
   --non-interactive    Skip interactive prompts (defaults to --tunnel unless --local is set)
   -h, --help           Show this help message and exit
 EOF
@@ -53,6 +58,27 @@ while (( $# > 0 )); do
         exit 2
       fi
       CUSTOM_PORT="$p"
+      shift
+      ;;
+    --ui-port)
+      if [[ -z "${2:-}" ]] || ! [[ "$2" =~ ^[0-9]+$ ]] || (( "$2" < 1 || "$2" > 65535 )); then
+        printf "\e[1;31m[!] Invalid UI port: %s\e[0m\n" "${2:-}" >&2
+        exit 2
+      fi
+      UI_PORT="$2"
+      shift 2
+      ;;
+    --ui-port=*)
+      local up="${1#*=}"
+      if ! [[ "$up" =~ ^[0-9]+$ ]] || (( up < 1 || up > 65535 )); then
+        printf "\e[1;31m[!] Invalid UI port: %s\e[0m\n" "$up" >&2
+        exit 2
+      fi
+      UI_PORT="$up"
+      shift
+      ;;
+    --no-ui)
+      ENABLE_UI=false
       shift
       ;;
     --non-interactive)
@@ -107,7 +133,7 @@ done
 }
 
 stop() {
-for pid in "$TAIL_PID" "$CF_PID" "$PHP_PID"; do
+for pid in "$TAIL_PID" "$UI_PID" "$CF_PID" "$PHP_PID"; do
   if [[ -n "$pid" ]] && kill -0 "$pid" > /dev/null 2>&1; then
     kill -2 "$pid" > /dev/null 2>&1 || kill "$pid" > /dev/null 2>&1
     sleep 0.2
@@ -169,6 +195,22 @@ sleep 0.5
 if ! kill -0 "$PHP_PID" > /dev/null 2>&1; then
   printf "\e[1;31m[!] Failed to start PHP server on 127.0.0.1:%s (port already in use?)\e[0m\n" "$port" >&2
   exit 1
+fi
+}
+
+start_ui_server() {
+if [[ "$ENABLE_UI" != true ]] || [[ ! -d "dashboard" ]]; then
+  return 0
+fi
+printf "\e[1;92m[\e[0m+\e[1;92m] Starting Web UI dashboard on 127.0.0.1:%s...\n" "$UI_PORT"
+php -S "127.0.0.1:${UI_PORT}" -t dashboard > /dev/null 2>&1 &
+UI_PID=$!
+sleep 0.4
+if ! kill -0 "$UI_PID" > /dev/null 2>&1; then
+  printf "\e[1;33m[!] Warning: Web UI dashboard failed to bind 127.0.0.1:%s\e[0m\n" "$UI_PORT" >&2
+  UI_PID=""
+else
+  printf "\e[1;92m[\e[0m*\e[1;92m] Dashboard URL:\e[0m\e[1;77m http://127.0.0.1:%s\e[0m\n" "$UI_PORT"
 fi
 }
 
@@ -262,6 +304,7 @@ else
 fi
 printf '%s' "$link" > logs/.forwarding_link
 cp template.php public/index.php
+start_ui_server
 checkfound
 }
 
@@ -270,10 +313,11 @@ local port="${CUSTOM_PORT:-8080}"
 printf '%s' "" > logs/.forwarding_link
 cp template.php public/index.php
 start_php_server "$port"
+start_ui_server
 checkfound
 }
 geloc() {
-mkdir -p logs public
+mkdir -p logs public custom_pages
 for archive in logs/targetreport.txt logs/saved.ip.txt; do
   if [[ -f "$archive" ]] && [[ $(wc -c < "$archive") -ge 5242880 ]]; then
     mv "$archive" "${archive}.1"

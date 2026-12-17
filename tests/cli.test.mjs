@@ -30,6 +30,8 @@ test('geloc.sh --help exits 0 and documents CLI flags', () => {
   assert.match(res.stdout, /--local/);
   assert.match(res.stdout, /--tunnel/);
   assert.match(res.stdout, /--port/);
+  assert.match(res.stdout, /--ui-port/);
+  assert.match(res.stdout, /--no-ui/);
   assert.match(res.stdout, /--non-interactive/);
 });
 
@@ -39,6 +41,9 @@ test('geloc.sh rejects invalid flags and invalid ports with exit 2', () => {
 
   const badPort = spawnSync(bashBin, ['geloc.sh', '--port', '99999'], { cwd: root, encoding: 'utf8' });
   assert.equal(badPort.status, 2);
+
+  const badUiPort = spawnSync(bashBin, ['geloc.sh', '--ui-port', '99999'], { cwd: root, encoding: 'utf8' });
+  assert.equal(badUiPort.status, 2);
 
   const nonNumPort = spawnSync(bashBin, ['geloc.sh', '--port=abc'], { cwd: root, encoding: 'utf8' });
   assert.equal(nonNumPort.status, 2);
