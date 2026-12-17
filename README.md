@@ -28,13 +28,20 @@ Or auto-setup directly via:
 bash geloc.sh --setup
 ```
 
-### Windows (PowerShell)
+### Windows (PowerShell / CMD)
 
 ```powershell
 git clone https://github.com/senpai80085/geloc
 cd geloc
 powershell -ExecutionPolicy Bypass -File install.ps1
-bash geloc.sh
+.\geloc.bat
+```
+
+Or run directly with PowerShell:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File geloc.ps1
+powershell -ExecutionPolicy Bypass -File geloc.ps1 -Local -Port 8080
 ```
 
 ## CLI Options
