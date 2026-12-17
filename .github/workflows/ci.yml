@@ -22,10 +22,11 @@ jobs:
         with:
           php-version: '8.3'
 
-      - name: Lint shell script
+      - name: Lint shell scripts
         run: |
           bash -n geloc.sh
-          shellcheck -S warning geloc.sh
+          bash -n install.sh
+          shellcheck -S warning geloc.sh install.sh
 
       - name: Run automated tests
         run: node --test tests/*.test.mjs

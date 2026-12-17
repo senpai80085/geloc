@@ -20,8 +20,9 @@ function findBash() {
 
 const bashBin = findBash();
 
-test('geloc.sh passes bash -n syntax check', () => {
+test('geloc.sh and install.sh pass bash -n syntax check', () => {
   execFileSync(bashBin, ['-n', 'geloc.sh'], { cwd: root });
+  execFileSync(bashBin, ['-n', 'install.sh'], { cwd: root });
 });
 
 test('geloc.sh --help exits 0 and documents CLI flags', () => {
@@ -32,6 +33,7 @@ test('geloc.sh --help exits 0 and documents CLI flags', () => {
   assert.match(res.stdout, /--port/);
   assert.match(res.stdout, /--ui-port/);
   assert.match(res.stdout, /--no-ui/);
+  assert.match(res.stdout, /--setup/);
   assert.match(res.stdout, /--non-interactive/);
 });
 

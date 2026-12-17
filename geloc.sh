@@ -25,7 +25,8 @@ Options:
   --port <N>           Override local PHP server port (1-65535)
   --ui-port <N>        Override operator Web UI dashboard port (default: 9090)
   --no-ui              Disable the operator Web UI dashboard server
-  --non-interactive    Skip interactive prompts (defaults to --tunnel unless --local is set)
+  --setup              Install missing OS prerequisites (via install.sh) and exit
+  --non-interactive    Skip interactive prompts (defaults to dashboard-first mode)
   -h, --help           Show this help message and exit
 EOF
 }
@@ -81,6 +82,14 @@ while (( $# > 0 )); do
       ENABLE_UI=false
       shift
       ;;
+    --setup)
+      if [[ -f "install.sh" ]]; then
+        exec bash install.sh --yes
+      else
+        printf "\e[1;31m[!] install.sh not found.\e[0m\n" >&2
+        exit 1
+      fi
+      ;;
     --non-interactive)
       NON_INTERACTIVE=true
       shift
@@ -122,6 +131,14 @@ for bin in php grep cut tr tail wc mv rm; do
 done
 if (( ${#missing[@]} > 0 )); then
   printf "\e[1;31m[!] Missing required binaries: %s\e[0m\n" "${missing[*]}" >&2
+  if [[ "$NON_INTERACTIVE" != true ]] && [[ -f "install.sh" ]]; then
+    read -p $'\e[1;93mRun automatic prerequisite setup (install.sh) now? [Y/n]: \e[0m' run_setup
+    run_setup="${run_setup:-Y}"
+    if [[ "$run_setup" == "Y" || "$run_setup" == "y" ]]; then
+      bash install.sh --yes
+      return 0
+    fi
+  fi
   exit 1
 fi
 for required_file in template.php index_chat.html; do
