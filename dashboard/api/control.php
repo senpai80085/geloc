@@ -265,6 +265,25 @@ if ($action === 'start_tunnel') {
             usleep(500000);
         }
 
+        if ($foundUrl !== '') {
+            // Wait for trycloudflare.com DNS record to propagate before returning URL to browser
+            // (prevents NXDOMAIN negative caching when opened immediately).
+            $host = (string) parse_url($foundUrl, PHP_URL_HOST);
+            if ($host !== '') {
+                for ($d = 0; $d < 30; $d++) {
+                    $resolved = gethostbyname($host);
+                    if ($resolved !== $host && filter_var($resolved, FILTER_VALIDATE_IP) !== false) {
+                        break;
+                    }
+                    $aaaa = @dns_get_record($host, DNS_AAAA);
+                    if (is_array($aaaa) && count($aaaa) > 0) {
+                        break;
+                    }
+                    usleep(500000);
+                }
+            }
+        }
+
         if ($foundUrl === '') {
             kill_pid($tunnelPid);
             @unlink($tunnelPidFile);

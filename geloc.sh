@@ -327,6 +327,14 @@ if [[ -z "$link" ]]; then
   printf "\e[1;31m[!] Direct link failed to generate within 30s\e[0m\n" >&2
   stop
 else
+  # Wait briefly for DNS propagation so the URL resolves immediately on open
+  cf_host="${link#https://}"
+  for _ in $(seq 1 20); do
+    if php -r 'exit(gethostbyname($argv[1]) !== $argv[1] ? 0 : 1);' -- "$cf_host" 2>/dev/null; then
+      break
+    fi
+    sleep 0.5
+  done
   printf "\e[1;92m[\e[0m*\e[1;92m] Direct link:\e[0m\e[1;77m %s\e[0m\n" "$link"
 fi
 printf '%s' "$link" > logs/.forwarding_link
