@@ -303,7 +303,7 @@ local port="${CUSTOM_PORT:-3333}"
 start_php_server "$port"
 printf "\e[1;92m[\e[0m+\e[1;92m] Starting cloudflared tunnel...\n"
 rm -f logs/cf.log
-"$CLOUDFLARED_BIN" tunnel --url "127.0.0.1:${port}" --logfile logs/cf.log > /dev/null 2>&1 &
+"$CLOUDFLARED_BIN" tunnel --protocol http2 --edge-ip-version 4 --url "127.0.0.1:${port}" --logfile logs/cf.log > /dev/null 2>&1 &
 CF_PID=$!
 
 link=""

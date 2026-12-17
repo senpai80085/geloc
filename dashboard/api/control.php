@@ -242,7 +242,7 @@ if ($action === 'start_tunnel') {
         $cfLog = $logDir . '/cf.log';
         @unlink($cfLog);
         @file_put_contents($shortFile, '', LOCK_EX);
-        $tunnelPid = spawn_binary($cfBin, ['tunnel', '--url', '127.0.0.1:' . $port, '--logfile', $cfLog], $rootDir);
+        $tunnelPid = spawn_binary($cfBin, ['tunnel', '--protocol', 'http2', '--edge-ip-version', '4', '--url', '127.0.0.1:' . $port, '--logfile', $cfLog], $rootDir);
         if ($tunnelPid <= 0) {
             http_response_code(500);
             echo json_encode(['error' => 'failed_to_start_tunnel']);
