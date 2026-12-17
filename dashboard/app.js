@@ -34,11 +34,10 @@
     activeUrlInput: document.getElementById("activeUrlInput"),
     toggleTrackingBtn: document.getElementById("toggleTrackingBtn"),
     trackingStatusText: document.getElementById("trackingStatusText"),
-    setupOsText: document.getElementById("setupOsText"),
-    setupReadyBadge: document.getElementById("setupReadyBadge"),
-    runSetupBtn: document.getElementById("runSetupBtn"),
-    setupChecks: document.getElementById("setupChecks"),
-    setupOutput: document.getElementById("setupOutput"),
+    sidebarSetupDot: document.getElementById("sidebarSetupDot"),
+    firstTimeSetupModal: document.getElementById("firstTimeSetupModal"),
+    firstTimeSetupMsg: document.getElementById("firstTimeSetupMsg"),
+    dismissSetupModalBtn: document.getElementById("dismissSetupModalBtn"),
   };
 
   let latestData = null;
@@ -433,56 +432,41 @@
     }
   });
 
-  async function refreshSetup() {
+  async function checkSetupPopup() {
     try {
       const res = await fetch("./api/setup.php");
       if (!res.ok) return;
-      renderSetup(await res.json());
+      const data = await res.json();
+      if (els.sidebarSetupDot) {
+        els.sidebarSetupDot.className = data.ready ? "status-dot dot-green" : "status-dot dot-amber";
+      }
+      const seen = localStorage.getItem("geloc_setup_seen") === "1";
+      if (!data.ready || !seen) {
+        const missing = Object.entries(data.checks || {})
+          .filter(([, ok]) => !ok)
+          .map(([k]) => k);
+        if (missing.length > 0) {
+          els.firstTimeSetupMsg.textContent = `Missing prerequisites (${missing.join(", ")}). Open the Setup page to run the OS installer and view highlighted logs.`;
+          els.firstTimeSetupModal.classList.remove("hidden");
+        } else if (!seen) {
+          els.firstTimeSetupMsg.textContent = `Detected ${data.os} (${data.arch}) — all prerequisites look ready. You can review or re-run setup anytime from the left sidebar.`;
+          els.firstTimeSetupModal.classList.remove("hidden");
+        }
+      }
     } catch (_) {}
   }
 
-  function renderSetup(data) {
-    els.setupOsText.textContent = `Detected OS: ${data.os} (${data.arch}) • Installer: ${data.installer}`;
-    els.setupReadyBadge.textContent = data.ready ? "Ready" : "Missing Prerequisites";
-    els.setupReadyBadge.className = data.ready ? "badge badge-green" : "badge badge-amber";
-
-    els.setupChecks.textContent = "";
-    for (const [key, ok] of Object.entries(data.checks || {})) {
-      const card = document.createElement("div");
-      card.className = "check-item";
-      const name = document.createElement("span");
-      name.textContent = key;
-      const pill = document.createElement("span");
-      pill.className = ok ? "badge badge-green" : "badge badge-red";
-      pill.textContent = ok ? "OK" : "Missing";
-      card.append(name, pill);
-      els.setupChecks.appendChild(card);
-    }
+  if (els.dismissSetupModalBtn) {
+    els.dismissSetupModalBtn.addEventListener("click", () => {
+      localStorage.setItem("geloc_setup_seen", "1");
+      els.firstTimeSetupModal.classList.add("hidden");
+    });
   }
-
-  els.runSetupBtn.addEventListener("click", async () => {
-    els.runSetupBtn.disabled = true;
-    els.runSetupBtn.textContent = "Installing...";
-    els.setupOutput.classList.remove("hidden");
-    els.setupOutput.textContent = "Running OS-specific prerequisite installer...";
-    try {
-      const res = await fetch("./api/setup.php", { method: "POST" });
-      const data = await res.json();
-      els.setupOutput.textContent = data.output || "(no output)";
-      if (data.status) renderSetup(data.status);
-      showToast(data.ok ? "Setup completed" : `Setup exited with code ${data.exit_code}`);
-    } catch (_) {
-      showToast("Setup request failed");
-    } finally {
-      els.runSetupBtn.disabled = false;
-      els.runSetupBtn.textContent = "Run Auto-Setup";
-    }
-  });
 
   refreshControl();
   refreshAnalytics();
   refreshPages();
-  refreshSetup();
+  checkSetupPopup();
   setInterval(() => {
     if (els.autoRefresh.checked) {
       refreshControl();

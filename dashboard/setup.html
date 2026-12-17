@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Geloc — Prerequisites &amp; Auto-Setup</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body class="app-shell">
+  <aside class="sidebar">
+    <div class="sidebar-brand">
+      <span class="brand-dot"></span>
+      <div>
+        <strong>Geloc</strong>
+        <span class="subtitle">Operator Console</span>
+      </div>
+    </div>
+    <nav class="sidebar-nav">
+      <a class="nav-link" href="./index.html">
+        <span>Dashboard</span>
+      </a>
+      <a class="nav-link active" href="./setup.html">
+        <span>Setup &amp; Logs</span>
+        <span id="sidebarSetupDot" class="status-dot dot-amber"></span>
+      </a>
+    </nav>
+  </aside>
+
+  <div class="main-area">
+    <header class="topbar">
+      <div>
+        <h1>Prerequisites &amp; OS Auto-Setup</h1>
+        <p id="setupOsText" class="subtitle">Detecting OS and installed prerequisites...</p>
+      </div>
+      <div class="topbar-actions">
+        <span id="setupReadyBadge" class="badge badge-muted">Checking...</span>
+        <button id="clearSetupLogsBtn" class="btn btn-secondary" type="button">Clear Setup Logs</button>
+        <button id="runSetupBtn" class="btn" type="button">Run Advanced Auto-Setup</button>
+      </div>
+    </header>
+
+    <main class="container">
+      <section id="errorHighlightBox" class="panel error-callout hidden">
+        <div class="panel-header">
+          <h2>Highlighted Errors &amp; Root Causes</h2>
+        </div>
+        <ul id="errorHighlightList" class="highlight-list"></ul>
+      </section>
+
+      <section class="panel">
+        <div class="panel-header">
+          <h2>System Prerequisites</h2>
+        </div>
+        <div id="setupChecks" class="checks-grid"></div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-header">
+          <h2>Live Installer Output</h2>
+        </div>
+        <div id="liveLogContainer" class="setup-log-lines">
+          <div class="log-line log-info">Click "Run Advanced Auto-Setup" to run the OS installer and inspect step-by-step logs.</div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-header">
+          <h2>Saved Setup History (<code>logs/setup.log</code>)</h2>
+        </div>
+        <div id="historyLogContainer" class="setup-log-lines"></div>
+      </section>
+    </main>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+  <script src="./setup.js"></script>
+</body>
+</html>

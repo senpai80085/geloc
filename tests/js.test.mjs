@@ -201,8 +201,12 @@ test('telemetry.js: sends X-Geloc-Token, calls /geoip.php, and formats geolocati
   assert.ok(texts.includes('Location Unavailable.'));
 });
 
-test('dashboard/app.js passes syntax check', () => {
-  const code = fs.readFileSync(path.join(root, 'dashboard/app.js'), 'utf8');
-  assert.ok(code.includes('refreshAnalytics'));
-  assert.ok(!code.includes('innerHTML'));
+test('dashboard/app.js and dashboard/setup.js pass syntax check', () => {
+  const appCode = fs.readFileSync(path.join(root, 'dashboard/app.js'), 'utf8');
+  assert.ok(appCode.includes('refreshAnalytics'));
+  assert.ok(!appCode.includes('innerHTML'));
+
+  const setupCode = fs.readFileSync(path.join(root, 'dashboard/setup.js'), 'utf8');
+  assert.ok(setupCode.includes('classifyLogLine'));
+  assert.ok(!setupCode.includes('innerHTML'));
 });

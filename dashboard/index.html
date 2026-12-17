@@ -6,26 +6,43 @@
   <title>Geloc — Operator Dashboard</title>
   <link rel="stylesheet" href="./styles.css">
 </head>
-<body>
-  <header class="topbar">
-    <div class="brand">
+<body class="app-shell">
+  <aside class="sidebar">
+    <div class="sidebar-brand">
       <span class="brand-dot"></span>
+      <div>
+        <strong>Geloc</strong>
+        <span class="subtitle">Operator Console</span>
+      </div>
+    </div>
+    <nav class="sidebar-nav">
+      <a class="nav-link active" href="./index.html">
+        <span>Dashboard</span>
+      </a>
+      <a class="nav-link" href="./setup.html">
+        <span>Setup &amp; Logs</span>
+        <span id="sidebarSetupDot" class="status-dot dot-amber"></span>
+      </a>
+    </nav>
+  </aside>
+
+  <div class="main-area">
+    <header class="topbar">
       <div>
         <h1>Geloc Dashboard</h1>
         <p class="subtitle">Local Operator Console &amp; Telemetry Analytics</p>
       </div>
-    </div>
-    <div class="topbar-actions">
-      <span id="tunnelBadge" class="badge badge-muted">Local Mode</span>
-      <label class="toggle">
-        <input type="checkbox" id="autoRefresh" checked>
-        <span>Live (2.5s)</span>
-      </label>
-      <a class="btn btn-secondary" href="./api/analytics.php?export=json">Export JSON</a>
-      <a class="btn btn-secondary" href="./api/analytics.php?export=csv">Export CSV</a>
-      <button id="clearLogsBtn" class="btn btn-danger" type="button">Clear Logs</button>
-    </div>
-  </header>
+      <div class="topbar-actions">
+        <span id="tunnelBadge" class="badge badge-muted">Local Mode</span>
+        <label class="toggle">
+          <input type="checkbox" id="autoRefresh" checked>
+          <span>Live (2.5s)</span>
+        </label>
+        <a class="btn btn-secondary" href="./api/analytics.php?export=json">Export JSON</a>
+        <a class="btn btn-secondary" href="./api/analytics.php?export=csv">Export CSV</a>
+        <button id="clearLogsBtn" class="btn btn-danger" type="button">Clear Logs</button>
+      </div>
+    </header>
 
   <main class="container">
     <section class="panel control-plane">
@@ -159,22 +176,19 @@
 
       <div id="pagesList" class="pages-list"></div>
     </section>
-
-    <section class="panel">
-      <div class="panel-header">
-        <div>
-          <h2>Prerequisites &amp; OS Auto-Setup</h2>
-          <p id="setupOsText" class="subtitle">Detecting OS and installed prerequisites...</p>
-        </div>
-        <div class="step-row">
-          <span id="setupReadyBadge" class="badge badge-muted">Checking...</span>
-          <button id="runSetupBtn" class="btn" type="button">Run Auto-Setup</button>
-        </div>
-      </div>
-      <div id="setupChecks" class="checks-grid"></div>
-      <pre id="setupOutput" class="setup-log hidden"></pre>
-    </section>
   </main>
+  </div>
+
+  <div id="firstTimeSetupModal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <h2>Welcome to Geloc — Setup Check</h2>
+      <p id="firstTimeSetupMsg" class="subtitle">Some prerequisites are missing or setup hasn't been verified yet. Open the Setup page to auto-install and inspect logs.</p>
+      <div class="modal-actions">
+        <button id="dismissSetupModalBtn" class="btn btn-secondary" type="button">Dismiss</button>
+        <a class="btn" href="./setup.html">Open Setup Page</a>
+      </div>
+    </div>
+  </div>
 
   <div id="toast" class="toast hidden"></div>
   <script src="./app.js"></script>
