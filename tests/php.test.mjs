@@ -15,6 +15,7 @@ const phpFiles = [
   'dashboard/api/analytics.php',
   'dashboard/api/control.php',
   'dashboard/api/pages.php',
+  'dashboard/api/setup.php',
 ];
 
 test('php -l syntax check on all PHP files', { skip: !hasPhp && 'php binary not installed on PATH' }, () => {
@@ -47,4 +48,13 @@ test('dashboard/api/control.php returns valid control state JSON', { skip: !hasP
   assert.equal(typeof parsed.service_running, 'boolean');
   assert.equal(typeof parsed.tunnel_running, 'boolean');
   assert.equal(typeof parsed.tracking_enabled, 'boolean');
+});
+
+test('dashboard/api/setup.php detects OS and returns prerequisite status', { skip: !hasPhp && 'php binary not installed on PATH' }, () => {
+  const res = spawnSync('php', ['dashboard/api/setup.php'], { encoding: 'utf8' });
+  assert.equal(res.status, 0, res.stderr);
+  const parsed = JSON.parse(res.stdout);
+  assert.ok(parsed.os);
+  assert.ok(parsed.installer === 'install.ps1' || parsed.installer === 'install.sh');
+  assert.ok(parsed.checks && typeof parsed.checks.php === 'boolean');
 });

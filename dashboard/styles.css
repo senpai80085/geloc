@@ -171,3 +171,21 @@ tr:hover td { background: var(--panel-alt); }
   border: 1px solid var(--border); background: var(--bg); color: #6ee7b7;
   font-family: ui-monospace, monospace; font-size: 0.8rem;
 }
+
+.checks-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 10px;
+}
+.check-item {
+  display: flex; justify-content: space-between; align-items: center;
+  padding: 10px 12px; border-radius: 8px;
+  background: var(--panel-alt); border: 1px solid var(--border);
+  font-size: 0.85rem;
+}
+.setup-log {
+  margin: 12px 0 0; padding: 12px; border-radius: 8px;
+  background: var(--bg); border: 1px solid var(--border);
+  color: #cbd5e1; font-family: ui-monospace, monospace; font-size: 0.78rem;
+  max-height: 220px; overflow-y: auto; white-space: pre-wrap;
+}
