@@ -29,8 +29,14 @@
     toggleServiceBtn: document.getElementById("toggleServiceBtn"),
     serviceStatusText: document.getElementById("serviceStatusText"),
     toggleTunnelBtn: document.getElementById("toggleTunnelBtn"),
+    tunnelProviderSelect: document.getElementById("tunnelProviderSelect"),
+    dnsVerifiedBadge: document.getElementById("dnsVerifiedBadge"),
     shortenLinkBtn: document.getElementById("shortenLinkBtn"),
     copyLinkBtn: document.getElementById("copyLinkBtn"),
+    openLinkBtn: document.getElementById("openLinkBtn"),
+    stepServiceCard: document.getElementById("stepServiceCard"),
+    stepTunnelCard: document.getElementById("stepTunnelCard"),
+    stepTrackingCard: document.getElementById("stepTrackingCard"),
     activeUrlInput: document.getElementById("activeUrlInput"),
     toggleTrackingBtn: document.getElementById("toggleTrackingBtn"),
     trackingStatusText: document.getElementById("trackingStatusText"),
@@ -348,21 +354,35 @@
       els.toggleServiceBtn.textContent = "Stop Service";
       els.toggleServiceBtn.className = "btn btn-danger";
       els.serviceStatusText.textContent = `Running on ${state.service_url}`;
+      els.stepServiceCard.classList.add("step-done");
     } else {
       els.toggleServiceBtn.textContent = "Start Service";
       els.toggleServiceBtn.className = "btn";
       els.serviceStatusText.textContent = "Stopped";
+      els.stepServiceCard.classList.remove("step-done");
     }
 
     if (state.tunnel_running) {
       els.toggleTunnelBtn.textContent = "Stop Tunnel";
       els.toggleTunnelBtn.className = "btn btn-danger";
+      els.stepTunnelCard.classList.add("step-done");
+      els.dnsVerifiedBadge.textContent = state.dns_verified ? `DNS Verified (${state.tunnel_provider})` : "Tunnel Active";
+      els.dnsVerifiedBadge.className = state.dns_verified ? "badge badge-green" : "badge badge-amber";
     } else {
       els.toggleTunnelBtn.textContent = "Start Tunnel";
       els.toggleTunnelBtn.className = "btn btn-secondary";
+      els.stepTunnelCard.classList.remove("step-done");
+      els.dnsVerifiedBadge.className = "badge badge-muted hidden";
     }
 
-    els.activeUrlInput.value = state.short_url || state.active_url || "";
+    const displayUrl = state.short_url || state.active_url || "";
+    els.activeUrlInput.value = displayUrl;
+    if (displayUrl) {
+      els.openLinkBtn.href = displayUrl;
+      els.openLinkBtn.classList.remove("hidden");
+    } else {
+      els.openLinkBtn.classList.add("hidden");
+    }
 
     if (state.tracking_enabled) {
       els.trackingBadge.textContent = "Tracking: Active";
@@ -370,12 +390,14 @@
       els.toggleTrackingBtn.textContent = "Pause Tracking";
       els.toggleTrackingBtn.className = "btn btn-danger";
       els.trackingStatusText.textContent = "Active — capturing visits, GeoIP, and GPS";
+      els.stepTrackingCard.classList.add("step-done");
     } else {
       els.trackingBadge.textContent = "Tracking: Paused";
       els.trackingBadge.className = "badge badge-amber";
       els.toggleTrackingBtn.textContent = "Start Tracking";
       els.toggleTrackingBtn.className = "btn";
       els.trackingStatusText.textContent = "Paused — visits will not be logged until started";
+      els.stepTrackingCard.classList.remove("step-done");
     }
   }
 
@@ -400,8 +422,15 @@
     if (controlState?.tunnel_running) {
       if (await controlAction("stop_tunnel")) showToast("Tunnel stopped");
     } else {
-      showToast("Starting Cloudflare tunnel...");
-      if (await controlAction("start_tunnel")) showToast("Cloudflare tunnel ready");
+      const provider = els.tunnelProviderSelect.value || "auto";
+      els.toggleTunnelBtn.disabled = true;
+      showToast(`Starting tunnel (${provider}) & verifying DNS...`);
+      try {
+        const res = await controlAction("start_tunnel", { provider });
+        if (res) showToast(res.note || `Tunnel ready (${res.tunnel_provider})`);
+      } finally {
+        els.toggleTunnelBtn.disabled = false;
+      }
     }
   });
 

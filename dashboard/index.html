@@ -55,7 +55,7 @@
       </div>
 
       <div class="control-steps">
-        <div class="control-step">
+        <div id="stepServiceCard" class="control-step">
           <div class="step-title">1. Target Service</div>
           <div class="step-row">
             <label class="port-label">Port <input id="servicePortInput" class="port-input" type="number" min="1" max="65535" value="8080"></label>
@@ -64,17 +64,26 @@
           <span id="serviceStatusText" class="subtitle">Stopped</span>
         </div>
 
-        <div class="control-step">
-          <div class="step-title">2. Tunnel &amp; Share Link</div>
+        <div id="stepTunnelCard" class="control-step">
+          <div class="step-header-row">
+            <div class="step-title">2. Tunnel &amp; Share Link</div>
+            <span id="dnsVerifiedBadge" class="badge badge-muted hidden">DNS Verified</span>
+          </div>
           <div class="step-row">
+            <select id="tunnelProviderSelect" class="provider-select" aria-label="Tunnel Provider">
+              <option value="auto">Auto (CF &rarr; SSH)</option>
+              <option value="localhost_run">localhost.run (SSH)</option>
+              <option value="cloudflared">Cloudflare</option>
+            </select>
             <button id="toggleTunnelBtn" class="btn btn-secondary" type="button">Start Tunnel</button>
-            <button id="shortenLinkBtn" class="btn btn-secondary" type="button">Shorten Link</button>
-            <button id="copyLinkBtn" class="btn btn-secondary" type="button">Copy Link</button>
+            <button id="shortenLinkBtn" class="btn btn-secondary" type="button">Shorten</button>
+            <button id="copyLinkBtn" class="btn btn-secondary" type="button">Copy</button>
+            <a id="openLinkBtn" class="btn btn-secondary hidden" href="#" target="_blank" rel="noopener noreferrer">Open</a>
           </div>
           <input id="activeUrlInput" class="url-display" type="text" readonly placeholder="Start service or tunnel to generate URL...">
         </div>
 
-        <div class="control-step">
+        <div id="stepTrackingCard" class="control-step">
           <div class="step-title">3. Telemetry Tracking</div>
           <div class="step-row">
             <button id="toggleTrackingBtn" class="btn" type="button">Start Tracking</button>

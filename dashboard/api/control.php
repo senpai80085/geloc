@@ -19,6 +19,8 @@ if (!is_dir($publicDir)) {
 $servicePidFile = $logDir . '/.service.pid';
 $servicePortFile = $logDir . '/.service_port';
 $tunnelPidFile = $logDir . '/.tunnel.pid';
+$tunnelProviderFile = $logDir . '/.tunnel_provider';
+$dnsVerifiedFile = $logDir . '/.dns_verified';
 $linkFile = $logDir . '/.forwarding_link';
 $shortFile = $logDir . '/.short_link';
 $trackingFile = $logDir . '/.tracking_enabled';
@@ -74,7 +76,7 @@ function read_pid(string $file): int
     return 0;
 }
 
-function spawn_binary(string $exe, array $args, string $cwd): int
+function spawn_binary(string $exe, array $args, string $cwd, ?string $stdoutFile = null, ?string $stderrFile = null): int
 {
     if (PHP_OS_FAMILY === 'Windows') {
         $psArgs = array_map(
@@ -83,15 +85,23 @@ function spawn_binary(string $exe, array $args, string $cwd): int
         );
         $psScript = '$p = Start-Process -FilePath \'' . str_replace("'", "''", $exe) . '\''
             . ' -ArgumentList @(' . implode(',', $psArgs) . ')'
-            . ' -WorkingDirectory \'' . str_replace("'", "''", $cwd) . '\''
-            . ' -WindowStyle Hidden -PassThru; Write-Output $p.Id';
+            . ' -WorkingDirectory \'' . str_replace("'", "''", $cwd) . '\'';
+        if ($stdoutFile !== null) {
+            $psScript .= ' -RedirectStandardOutput \'' . str_replace("'", "''", $stdoutFile) . '\'';
+        }
+        if ($stderrFile !== null) {
+            $psScript .= ' -RedirectStandardError \'' . str_replace("'", "''", $stderrFile) . '\'';
+        }
+        $psScript .= ' -WindowStyle Hidden -PassThru; Write-Output $p.Id';
         $encoded = base64_encode(mb_convert_encoding($psScript, 'UTF-16LE', 'UTF-8'));
         $pidOut = trim((string) @shell_exec('powershell -NoProfile -EncodedCommand ' . $encoded . ' 2>NUL'));
         return (int) $pidOut;
     }
 
+    $outTarget = $stdoutFile !== null ? escapeshellarg($stdoutFile) : '/dev/null';
+    $errTarget = $stderrFile !== null ? escapeshellarg($stderrFile) : '/dev/null';
     $escapedArgs = implode(' ', array_map('escapeshellarg', $args));
-    $full = 'cd ' . escapeshellarg($cwd) . ' && nohup ' . escapeshellarg($exe) . ' ' . $escapedArgs . ' >/dev/null 2>&1 & echo $!';
+    $full = 'cd ' . escapeshellarg($cwd) . ' && nohup ' . escapeshellarg($exe) . ' ' . $escapedArgs . ' >' . $outTarget . ' 2>' . $errTarget . ' & echo $!';
     $pidOut = trim((string) @shell_exec($full));
     return (int) $pidOut;
 }
@@ -112,10 +122,120 @@ function ensure_landing_files(string $rootDir, string $logDir, string $publicDir
     }
 }
 
+function verify_tunnel_dns(string $url, int $maxAttempts = 4): bool
+{
+    $host = (string) parse_url($url, PHP_URL_HOST);
+    if ($host === '') {
+        return false;
+    }
+    for ($i = 0; $i < $maxAttempts; $i++) {
+        $resolved = gethostbyname($host);
+        if ($resolved !== $host && filter_var($resolved, FILTER_VALIDATE_IP) !== false) {
+            return true;
+        }
+        usleep(400000);
+    }
+    return false;
+}
+
+function start_cloudflared_tunnel(string $cfBin, int $port, string $rootDir, string $logDir): array
+{
+    $cfLog = $logDir . '/cf.log';
+    @unlink($cfLog);
+    $pid = spawn_binary($cfBin, ['tunnel', '--protocol', 'http2', '--edge-ip-version', '4', '--url', '127.0.0.1:' . $port, '--logfile', $cfLog], $rootDir);
+    if ($pid <= 0) {
+        return ['ok' => false, 'reason' => 'failed_to_start_cloudflared'];
+    }
+
+    $foundUrl = '';
+    for ($i = 0; $i < 30; $i++) {
+        if (!is_pid_alive($pid)) {
+            break;
+        }
+        if (is_file($cfLog)) {
+            $cfText = (string) file_get_contents($cfLog);
+            if (preg_match('/https:\/\/[-0-9a-z]+\.trycloudflare\.com/i', $cfText, $m) === 1) {
+                $foundUrl = $m[0];
+                break;
+            }
+        }
+        usleep(500000);
+    }
+
+    if ($foundUrl === '') {
+        kill_pid($pid);
+        return ['ok' => false, 'reason' => 'cloudflared_timeout'];
+    }
+
+    if (!verify_tunnel_dns($foundUrl, 4)) {
+        kill_pid($pid);
+        return ['ok' => false, 'reason' => 'trycloudflare_nxdomain'];
+    }
+
+    return ['ok' => true, 'pid' => $pid, 'url' => $foundUrl, 'provider' => 'cloudflared'];
+}
+
+function start_ssh_tunnel(string $sshBin, int $port, string $rootDir, string $logDir): array
+{
+    $outLog = $logDir . '/ssh_tunnel.log';
+    $errLog = $logDir . '/ssh_tunnel.err.log';
+    @unlink($outLog);
+    @unlink($errLog);
+    $nullHosts = PHP_OS_FAMILY === 'Windows' ? 'NUL' : '/dev/null';
+    $pid = spawn_binary(
+        $sshBin,
+        [
+            '-T',
+            '-o', 'StrictHostKeyChecking=no',
+            '-o', 'UserKnownHostsFile=' . $nullHosts,
+            '-o', 'ServerAliveInterval=30',
+            '-o', 'ExitOnForwardFailure=yes',
+            '-R', '80:127.0.0.1:' . $port,
+            'nokey@localhost.run',
+        ],
+        $rootDir,
+        $outLog,
+        $errLog
+    );
+
+    if ($pid <= 0) {
+        return ['ok' => false, 'reason' => 'failed_to_start_ssh'];
+    }
+
+    $foundUrl = '';
+    for ($i = 0; $i < 30; $i++) {
+        if (!is_pid_alive($pid)) {
+            break;
+        }
+        if (is_file($outLog)) {
+            $txt = (string) file_get_contents($outLog);
+            if (preg_match('/https:\/\/[a-z0-9.-]+\.lhr\.life/i', $txt, $m) === 1) {
+                $foundUrl = $m[0];
+                break;
+            }
+        }
+        usleep(500000);
+    }
+
+    if ($foundUrl === '') {
+        kill_pid($pid);
+        return ['ok' => false, 'reason' => 'localhost_run_timeout'];
+    }
+
+    if (!verify_tunnel_dns($foundUrl, 4)) {
+        kill_pid($pid);
+        return ['ok' => false, 'reason' => 'localhost_run_dns_failed'];
+    }
+
+    return ['ok' => true, 'pid' => $pid, 'url' => $foundUrl, 'provider' => 'localhost_run'];
+}
+
 function get_state(
     string $servicePidFile,
     string $servicePortFile,
     string $tunnelPidFile,
+    string $tunnelProviderFile,
+    string $dnsVerifiedFile,
     string $linkFile,
     string $shortFile,
     string $trackingFile
@@ -129,6 +249,8 @@ function get_state(
     $serviceUrl = $servicePid > 0 ? 'http://127.0.0.1:' . $port : '';
     $tunnelUrl = ($tunnelPid > 0 && is_file($linkFile)) ? trim((string) file_get_contents($linkFile)) : '';
     $shortUrl = is_file($shortFile) ? trim((string) file_get_contents($shortFile)) : '';
+    $provider = ($tunnelPid > 0 && is_file($tunnelProviderFile)) ? trim((string) file_get_contents($tunnelProviderFile)) : '';
+    $dnsVerified = $tunnelPid > 0 && is_file($dnsVerifiedFile) && trim((string) file_get_contents($dnsVerifiedFile)) === '1';
     $tracking = is_file($trackingFile) && trim((string) file_get_contents($trackingFile)) === '1';
 
     return [
@@ -138,6 +260,8 @@ function get_state(
         'service_url' => $serviceUrl,
         'tunnel_running' => $tunnelPid > 0,
         'tunnel_pid' => $tunnelPid,
+        'tunnel_provider' => $provider,
+        'dns_verified' => $dnsVerified,
         'tunnel_url' => $tunnelUrl,
         'short_url' => $shortUrl,
         'active_url' => $tunnelUrl !== '' ? $tunnelUrl : $serviceUrl,
@@ -146,7 +270,7 @@ function get_state(
 }
 
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET') {
-    echo json_encode(get_state($servicePidFile, $servicePortFile, $tunnelPidFile, $linkFile, $shortFile, $trackingFile));
+    echo json_encode(get_state($servicePidFile, $servicePortFile, $tunnelPidFile, $tunnelProviderFile, $dnsVerifiedFile, $linkFile, $shortFile, $trackingFile));
     exit;
 }
 
@@ -167,7 +291,7 @@ if ($action === 'start_service') {
     $port = (int) ($body['port'] ?? (is_file($servicePortFile) ? file_get_contents($servicePortFile) : 8080));
     if ($port < 1 || $port > 65535) {
         http_response_code(400);
-        echo json_encode(['error' => 'invalid_port']);
+        echo json_encode(['error' => 'invalid_port', 'message' => 'Port must be between 1 and 65535.']);
         exit;
     }
 
@@ -177,17 +301,17 @@ if ($action === 'start_service') {
         @file_put_contents($linkFile, '', LOCK_EX);
         @file_put_contents($shortFile, '', LOCK_EX);
         $pid = spawn_binary(PHP_BINARY, ['-S', '127.0.0.1:' . $port, '-t', $publicDir, $publicDir . '/router.php'], $rootDir);
-        usleep(400000);
+        usleep(450000);
         if ($pid <= 0 || !is_pid_alive($pid)) {
             http_response_code(500);
-            echo json_encode(['error' => 'failed_to_start_service']);
+            echo json_encode(['error' => 'failed_to_start_service', 'message' => 'Failed to start PHP service on port ' . $port]);
             exit;
         }
         file_put_contents($servicePidFile, (string) $pid, LOCK_EX);
         file_put_contents($servicePortFile, (string) $port, LOCK_EX);
     }
 
-    echo json_encode(get_state($servicePidFile, $servicePortFile, $tunnelPidFile, $linkFile, $shortFile, $trackingFile));
+    echo json_encode(get_state($servicePidFile, $servicePortFile, $tunnelPidFile, $tunnelProviderFile, $dnsVerifiedFile, $linkFile, $shortFile, $trackingFile));
     exit;
 }
 
@@ -197,6 +321,8 @@ if ($action === 'stop_service') {
         kill_pid($tunnelPid);
     }
     @unlink($tunnelPidFile);
+    @unlink($tunnelProviderFile);
+    @unlink($dnsVerifiedFile);
 
     $servicePid = read_pid($servicePidFile);
     if ($servicePid > 0) {
@@ -206,7 +332,7 @@ if ($action === 'stop_service') {
     @file_put_contents($linkFile, '', LOCK_EX);
     @file_put_contents($shortFile, '', LOCK_EX);
 
-    echo json_encode(get_state($servicePidFile, $servicePortFile, $tunnelPidFile, $linkFile, $shortFile, $trackingFile));
+    echo json_encode(get_state($servicePidFile, $servicePortFile, $tunnelPidFile, $tunnelProviderFile, $dnsVerifiedFile, $linkFile, $shortFile, $trackingFile));
     exit;
 }
 
@@ -220,82 +346,72 @@ if ($action === 'start_tunnel') {
     if ($servicePid <= 0) {
         ensure_landing_files($rootDir, $logDir, $publicDir);
         $servicePid = spawn_binary(PHP_BINARY, ['-S', '127.0.0.1:' . $port, '-t', $publicDir, $publicDir . '/router.php'], $rootDir);
-        usleep(400000);
+        usleep(450000);
         if ($servicePid <= 0 || !is_pid_alive($servicePid)) {
             http_response_code(500);
-            echo json_encode(['error' => 'failed_to_start_service']);
+            echo json_encode(['error' => 'failed_to_start_service', 'message' => 'Failed to start local service on port ' . $port]);
             exit;
         }
         file_put_contents($servicePidFile, (string) $servicePid, LOCK_EX);
         file_put_contents($servicePortFile, (string) $port, LOCK_EX);
     }
 
-    $cfBin = find_executable('cloudflared', $rootDir);
-    if ($cfBin === '') {
-        http_response_code(400);
-        echo json_encode(['error' => 'cloudflared_not_installed']);
-        exit;
-    }
-
     $existingTunnel = read_pid($tunnelPidFile);
+    $note = '';
+
     if ($existingTunnel <= 0) {
-        $cfLog = $logDir . '/cf.log';
-        @unlink($cfLog);
+        $requestedProvider = (string) ($body['provider'] ?? 'auto');
+        $cfBin = find_executable('cloudflared', $rootDir);
+        $sshBin = find_executable('ssh', $rootDir);
+        $res = ['ok' => false, 'reason' => 'no_tunnel_provider'];
+
+        if ($requestedProvider === 'cloudflared') {
+            $res = $cfBin !== ''
+                ? start_cloudflared_tunnel($cfBin, $port, $rootDir, $logDir)
+                : ['ok' => false, 'reason' => 'cloudflared_not_installed'];
+        } elseif ($requestedProvider === 'localhost_run') {
+            $res = $sshBin !== ''
+                ? start_ssh_tunnel($sshBin, $port, $rootDir, $logDir)
+                : ['ok' => false, 'reason' => 'ssh_not_installed'];
+        } else {
+            if ($cfBin !== '') {
+                $res = start_cloudflared_tunnel($cfBin, $port, $rootDir, $logDir);
+            }
+            if (!$res['ok'] && $sshBin !== '') {
+                $prevReason = $res['reason'];
+                $res = start_ssh_tunnel($sshBin, $port, $rootDir, $logDir);
+                if ($res['ok']) {
+                    $note = 'Cloudflare quick tunnel failed DNS check (' . $prevReason . '); switched automatically to localhost.run';
+                }
+            }
+        }
+
+        if (!$res['ok']) {
+            $msgMap = [
+                'trycloudflare_nxdomain' => 'trycloudflare.com returned NXDOMAIN on Cloudflare DNS. Try localhost.run (SSH) provider or Auto mode.',
+                'cloudflared_not_installed' => 'cloudflared is not installed.',
+                'ssh_not_installed' => 'OpenSSH client (ssh) is not installed.',
+            ];
+            http_response_code(502);
+            echo json_encode([
+                'error' => $res['reason'],
+                'message' => $msgMap[$res['reason']] ?? ('Tunnel failed: ' . $res['reason']),
+            ]);
+            exit;
+        }
+
+        file_put_contents($tunnelPidFile, (string) $res['pid'], LOCK_EX);
+        file_put_contents($tunnelProviderFile, (string) $res['provider'], LOCK_EX);
+        file_put_contents($dnsVerifiedFile, '1', LOCK_EX);
+        file_put_contents($linkFile, (string) $res['url'], LOCK_EX);
         @file_put_contents($shortFile, '', LOCK_EX);
-        $tunnelPid = spawn_binary($cfBin, ['tunnel', '--protocol', 'http2', '--edge-ip-version', '4', '--url', '127.0.0.1:' . $port, '--logfile', $cfLog], $rootDir);
-        if ($tunnelPid <= 0) {
-            http_response_code(500);
-            echo json_encode(['error' => 'failed_to_start_tunnel']);
-            exit;
-        }
-        file_put_contents($tunnelPidFile, (string) $tunnelPid, LOCK_EX);
-
-        $foundUrl = '';
-        for ($i = 0; $i < 40; $i++) {
-            if (!is_pid_alive($tunnelPid)) {
-                break;
-            }
-            if (is_file($cfLog)) {
-                $cfText = (string) file_get_contents($cfLog);
-                if (preg_match('/https:\/\/[-0-9a-z]+\.trycloudflare\.com/i', $cfText, $m) === 1) {
-                    $foundUrl = $m[0];
-                    break;
-                }
-            }
-            usleep(500000);
-        }
-
-        if ($foundUrl !== '') {
-            // Wait for trycloudflare.com DNS record to propagate before returning URL to browser
-            // (prevents NXDOMAIN negative caching when opened immediately).
-            $host = (string) parse_url($foundUrl, PHP_URL_HOST);
-            if ($host !== '') {
-                for ($d = 0; $d < 30; $d++) {
-                    $resolved = gethostbyname($host);
-                    if ($resolved !== $host && filter_var($resolved, FILTER_VALIDATE_IP) !== false) {
-                        break;
-                    }
-                    $aaaa = @dns_get_record($host, DNS_AAAA);
-                    if (is_array($aaaa) && count($aaaa) > 0) {
-                        break;
-                    }
-                    usleep(500000);
-                }
-            }
-        }
-
-        if ($foundUrl === '') {
-            kill_pid($tunnelPid);
-            @unlink($tunnelPidFile);
-            http_response_code(504);
-            echo json_encode(['error' => 'tunnel_timeout']);
-            exit;
-        }
-
-        file_put_contents($linkFile, $foundUrl, LOCK_EX);
     }
 
-    echo json_encode(get_state($servicePidFile, $servicePortFile, $tunnelPidFile, $linkFile, $shortFile, $trackingFile));
+    $out = get_state($servicePidFile, $servicePortFile, $tunnelPidFile, $tunnelProviderFile, $dnsVerifiedFile, $linkFile, $shortFile, $trackingFile);
+    if ($note !== '') {
+        $out['note'] = $note;
+    }
+    echo json_encode($out);
     exit;
 }
 
@@ -305,15 +421,17 @@ if ($action === 'stop_tunnel') {
         kill_pid($tunnelPid);
     }
     @unlink($tunnelPidFile);
+    @unlink($tunnelProviderFile);
+    @unlink($dnsVerifiedFile);
     @file_put_contents($linkFile, '', LOCK_EX);
     @file_put_contents($shortFile, '', LOCK_EX);
 
-    echo json_encode(get_state($servicePidFile, $servicePortFile, $tunnelPidFile, $linkFile, $shortFile, $trackingFile));
+    echo json_encode(get_state($servicePidFile, $servicePortFile, $tunnelPidFile, $tunnelProviderFile, $dnsVerifiedFile, $linkFile, $shortFile, $trackingFile));
     exit;
 }
 
 if ($action === 'shorten') {
-    $state = get_state($servicePidFile, $servicePortFile, $tunnelPidFile, $linkFile, $shortFile, $trackingFile);
+    $state = get_state($servicePidFile, $servicePortFile, $tunnelPidFile, $tunnelProviderFile, $dnsVerifiedFile, $linkFile, $shortFile, $trackingFile);
     $targetUrl = $state['active_url'];
     if ($targetUrl === '' || filter_var($targetUrl, FILTER_VALIDATE_URL) === false) {
         http_response_code(400);
@@ -348,7 +466,6 @@ if ($action === 'shorten') {
 
     $note = '';
     if ($cleanShort === '') {
-        // External shorteners blacklist trycloudflare.com / localhost; generate a working /s/<code> short path
         $mapFile = $logDir . '/.short_map.json';
         $map = is_file($mapFile) ? json_decode((string) file_get_contents($mapFile), true) : [];
         if (!is_array($map)) {
@@ -362,7 +479,7 @@ if ($action === 'shorten') {
     }
 
     file_put_contents($shortFile, $cleanShort, LOCK_EX);
-    $out = get_state($servicePidFile, $servicePortFile, $tunnelPidFile, $linkFile, $shortFile, $trackingFile);
+    $out = get_state($servicePidFile, $servicePortFile, $tunnelPidFile, $tunnelProviderFile, $dnsVerifiedFile, $linkFile, $shortFile, $trackingFile);
     if ($note !== '') {
         $out['note'] = $note;
     }
@@ -373,7 +490,7 @@ if ($action === 'shorten') {
 if ($action === 'set_tracking') {
     $enabled = !empty($body['enabled']);
     file_put_contents($trackingFile, $enabled ? '1' : '0', LOCK_EX);
-    echo json_encode(get_state($servicePidFile, $servicePortFile, $tunnelPidFile, $linkFile, $shortFile, $trackingFile));
+    echo json_encode(get_state($servicePidFile, $servicePortFile, $tunnelPidFile, $tunnelProviderFile, $dnsVerifiedFile, $linkFile, $shortFile, $trackingFile));
     exit;
 }
 

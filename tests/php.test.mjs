@@ -49,6 +49,8 @@ test('dashboard/api/control.php returns valid control state JSON', { skip: !hasP
   const parsed = JSON.parse(res.stdout);
   assert.equal(typeof parsed.service_running, 'boolean');
   assert.equal(typeof parsed.tunnel_running, 'boolean');
+  assert.equal(typeof parsed.dns_verified, 'boolean');
+  assert.equal(typeof parsed.tunnel_provider, 'string');
   assert.equal(typeof parsed.tracking_enabled, 'boolean');
 });
 
