@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
 
+require_once dirname(__DIR__) . '/lib/system.php';
+
 header('Content-Type: application/json; charset=utf-8');
 
 $rootDir = dirname(__DIR__, 2);
@@ -11,63 +13,26 @@ if (!is_dir($logDir)) {
     mkdir($logDir, 0755, true);
 }
 
-function get_fresh_windows_path(): string
-{
-    $current = (string) getenv('PATH');
-    if (PHP_OS_FAMILY !== 'Windows') {
-        return $current;
-    }
-    $machine = trim((string) @shell_exec('powershell -NoProfile -Command "[Environment]::GetEnvironmentVariable(\'Path\',\'Machine\')" 2>NUL'));
-    $user = trim((string) @shell_exec('powershell -NoProfile -Command "[Environment]::GetEnvironmentVariable(\'Path\',\'User\')" 2>NUL'));
-    $parts = array_filter([$machine, $user, $current], static fn(string $p): bool => $p !== '');
-    return implode(';', $parts);
-}
-
-function cmd_available(string $cmd, string $rootDir, string $freshPath): bool
-{
-    if ($cmd === 'cloudflared') {
-        if (is_file($rootDir . '/cloudflared') || is_file($rootDir . '/cloudflared.exe')) {
-            return true;
-        }
-    }
-    if (PHP_OS_FAMILY === 'Windows') {
-        foreach (explode(';', $freshPath) as $dir) {
-            $dir = trim($dir, " \t\r\n\"");
-            if ($dir === '') {
-                continue;
-            }
-            foreach (['.exe', '.cmd', '.bat', ''] as $ext) {
-                if (is_file($dir . DIRECTORY_SEPARATOR . $cmd . $ext)) {
-                    return true;
-                }
-            }
-        }
-        return false;
-    }
-    $check = @shell_exec('command -v ' . escapeshellarg($cmd) . ' 2>/dev/null');
-    return trim((string) $check) !== '';
-}
-
 function get_setup_status(string $rootDir): array
 {
-    $freshPath = get_fresh_windows_path();
+    $freshPath = get_fresh_system_path();
     $osFamily = PHP_OS_FAMILY;
     $isTermux = str_contains((string) getenv('PREFIX'), 'com.termux');
     $osLabel = $isTermux ? 'Termux' : $osFamily;
     $installer = $osFamily === 'Windows' ? 'install.ps1' : 'install.sh';
 
     $checks = [
-        'php' => cmd_available('php', $rootDir, $freshPath) || PHP_BINARY !== '',
+        'php' => find_executable('php', $rootDir, $freshPath) !== '' || PHP_BINARY !== '',
         'openssl_ext' => extension_loaded('openssl'),
         'curl_ext' => extension_loaded('curl'),
         'mbstring_ext' => extension_loaded('mbstring'),
-        'cloudflared' => cmd_available('cloudflared', $rootDir, $freshPath),
-        'git' => cmd_available('git', $rootDir, $freshPath),
+        'cloudflared' => find_executable('cloudflared', $rootDir, $freshPath) !== '',
+        'git' => find_executable('git', $rootDir, $freshPath) !== '',
     ];
     if ($osFamily === 'Windows') {
-        $checks['powershell'] = cmd_available('powershell', $rootDir, $freshPath);
+        $checks['powershell'] = find_executable('powershell', $rootDir, $freshPath) !== '';
     } else {
-        $checks['wget'] = cmd_available('wget', $rootDir, $freshPath);
+        $checks['wget'] = find_executable('wget', $rootDir, $freshPath) !== '';
     }
 
     $ready = $checks['php'] && $checks['openssl_ext'] && $checks['cloudflared'];

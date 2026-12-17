@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
 
+require_once dirname(__DIR__) . '/lib/system.php';
+
 header('Content-Type: application/json; charset=utf-8');
 
 $rootDir = dirname(__DIR__, 2);
@@ -72,14 +74,24 @@ function read_pid(string $file): int
     return 0;
 }
 
-function spawn_background(string $cmd, string $cwd): int
+function spawn_binary(string $exe, array $args, string $cwd): int
 {
     if (PHP_OS_FAMILY === 'Windows') {
-        $psCmd = 'powershell -NoProfile -Command "$p = Start-Process -FilePath \'cmd.exe\' -ArgumentList \'/c ' . str_replace("'", "''", $cmd) . '\' -WorkingDirectory \'' . str_replace("'", "''", $cwd) . '\' -WindowStyle Hidden -PassThru; Write-Output $p.Id"';
-        $pidOut = trim((string) @shell_exec($psCmd));
+        $psArgs = array_map(
+            static fn(string $a): string => "'" . str_replace("'", "''", $a) . "'",
+            $args
+        );
+        $psScript = '$p = Start-Process -FilePath \'' . str_replace("'", "''", $exe) . '\''
+            . ' -ArgumentList @(' . implode(',', $psArgs) . ')'
+            . ' -WorkingDirectory \'' . str_replace("'", "''", $cwd) . '\''
+            . ' -WindowStyle Hidden -PassThru; Write-Output $p.Id';
+        $encoded = base64_encode(mb_convert_encoding($psScript, 'UTF-16LE', 'UTF-8'));
+        $pidOut = trim((string) @shell_exec('powershell -NoProfile -EncodedCommand ' . $encoded . ' 2>NUL'));
         return (int) $pidOut;
     }
-    $full = 'cd ' . escapeshellarg($cwd) . ' && nohup ' . $cmd . ' >/dev/null 2>&1 & echo $!';
+
+    $escapedArgs = implode(' ', array_map('escapeshellarg', $args));
+    $full = 'cd ' . escapeshellarg($cwd) . ' && nohup ' . escapeshellarg($exe) . ' ' . $escapedArgs . ' >/dev/null 2>&1 & echo $!';
     $pidOut = trim((string) @shell_exec($full));
     return (int) $pidOut;
 }
@@ -98,18 +110,6 @@ function ensure_landing_files(string $rootDir, string $logDir, string $publicDir
         $html = str_replace('__GELOC_TOKEN__', $token, (string) file_get_contents($rootDir . '/index_chat.html'));
         @file_put_contents($publicDir . '/index.html', $html, LOCK_EX);
     }
-}
-
-function find_cloudflared(string $rootDir): string
-{
-    foreach ([$rootDir . '/cloudflared', $rootDir . '/cloudflared.exe'] as $local) {
-        if (is_file($local)) {
-            return $local;
-        }
-    }
-    $which = PHP_OS_FAMILY === 'Windows' ? @shell_exec('where cloudflared 2>NUL') : @shell_exec('command -v cloudflared 2>/dev/null');
-    $path = trim((string) strtok((string) $which, "\r\n"));
-    return $path;
 }
 
 function get_state(
@@ -175,8 +175,8 @@ if ($action === 'start_service') {
     if ($existingPid <= 0) {
         ensure_landing_files($rootDir, $logDir, $publicDir);
         @file_put_contents($linkFile, '', LOCK_EX);
-        $cmd = escapeshellarg(PHP_BINARY) . ' -S ' . escapeshellarg('127.0.0.1:' . $port) . ' -t ' . escapeshellarg($publicDir);
-        $pid = spawn_background($cmd, $rootDir);
+        @file_put_contents($shortFile, '', LOCK_EX);
+        $pid = spawn_binary(PHP_BINARY, ['-S', '127.0.0.1:' . $port, '-t', $publicDir], $rootDir);
         usleep(400000);
         if ($pid <= 0 || !is_pid_alive($pid)) {
             http_response_code(500);
@@ -219,8 +219,7 @@ if ($action === 'start_tunnel') {
 
     if ($servicePid <= 0) {
         ensure_landing_files($rootDir, $logDir, $publicDir);
-        $cmd = escapeshellarg(PHP_BINARY) . ' -S ' . escapeshellarg('127.0.0.1:' . $port) . ' -t ' . escapeshellarg($publicDir);
-        $servicePid = spawn_background($cmd, $rootDir);
+        $servicePid = spawn_binary(PHP_BINARY, ['-S', '127.0.0.1:' . $port, '-t', $publicDir], $rootDir);
         usleep(400000);
         if ($servicePid <= 0 || !is_pid_alive($servicePid)) {
             http_response_code(500);
@@ -231,7 +230,7 @@ if ($action === 'start_tunnel') {
         file_put_contents($servicePortFile, (string) $port, LOCK_EX);
     }
 
-    $cfBin = find_cloudflared($rootDir);
+    $cfBin = find_executable('cloudflared', $rootDir);
     if ($cfBin === '') {
         http_response_code(400);
         echo json_encode(['error' => 'cloudflared_not_installed']);
@@ -243,8 +242,7 @@ if ($action === 'start_tunnel') {
         $cfLog = $logDir . '/cf.log';
         @unlink($cfLog);
         @file_put_contents($shortFile, '', LOCK_EX);
-        $cfCmd = escapeshellarg($cfBin) . ' tunnel --url ' . escapeshellarg('127.0.0.1:' . $port) . ' --logfile ' . escapeshellarg($cfLog);
-        $tunnelPid = spawn_background($cfCmd, $rootDir);
+        $tunnelPid = spawn_binary($cfBin, ['tunnel', '--url', '127.0.0.1:' . $port, '--logfile', $cfLog], $rootDir);
         if ($tunnelPid <= 0) {
             http_response_code(500);
             echo json_encode(['error' => 'failed_to_start_tunnel']);

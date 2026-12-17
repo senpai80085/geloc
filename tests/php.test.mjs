@@ -16,6 +16,7 @@ const phpFiles = [
   'dashboard/api/control.php',
   'dashboard/api/pages.php',
   'dashboard/api/setup.php',
+  'dashboard/lib/system.php',
 ];
 
 test('php -l syntax check on all PHP files', { skip: !hasPhp && 'php binary not installed on PATH' }, () => {
