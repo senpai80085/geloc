@@ -63,8 +63,12 @@ function get_setup_status(string $rootDir): array
         'mbstring_ext' => extension_loaded('mbstring'),
         'cloudflared' => cmd_available('cloudflared', $rootDir, $freshPath),
         'git' => cmd_available('git', $rootDir, $freshPath),
-        'wget' => cmd_available('wget', $rootDir, $freshPath),
     ];
+    if ($osFamily === 'Windows') {
+        $checks['powershell'] = cmd_available('powershell', $rootDir, $freshPath);
+    } else {
+        $checks['wget'] = cmd_available('wget', $rootDir, $freshPath);
+    }
 
     $ready = $checks['php'] && $checks['openssl_ext'] && $checks['cloudflared'];
 

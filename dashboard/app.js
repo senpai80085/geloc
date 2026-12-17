@@ -441,17 +441,15 @@
         els.sidebarSetupDot.className = data.ready ? "status-dot dot-green" : "status-dot dot-amber";
       }
       const seen = localStorage.getItem("geloc_setup_seen") === "1";
-      if (!data.ready || !seen) {
-        const missing = Object.entries(data.checks || {})
-          .filter(([, ok]) => !ok)
-          .map(([k]) => k);
-        if (missing.length > 0) {
-          els.firstTimeSetupMsg.textContent = `Missing prerequisites (${missing.join(", ")}). Open the Setup page to run the OS installer and view highlighted logs.`;
-          els.firstTimeSetupModal.classList.remove("hidden");
-        } else if (!seen) {
-          els.firstTimeSetupMsg.textContent = `Detected ${data.os} (${data.arch}) — all prerequisites look ready. You can review or re-run setup anytime from the left sidebar.`;
-          els.firstTimeSetupModal.classList.remove("hidden");
-        }
+      const missing = Object.entries(data.checks || {})
+        .filter(([, ok]) => !ok)
+        .map(([k]) => k);
+      if (!data.ready) {
+        els.firstTimeSetupMsg.textContent = `Missing required prerequisites (${missing.join(", ") || "setup needed"}). Open the Setup page to run the OS installer and view highlighted logs.`;
+        els.firstTimeSetupModal.classList.remove("hidden");
+      } else if (!seen) {
+        els.firstTimeSetupMsg.textContent = `Detected ${data.os} (${data.arch}) — all prerequisites are ready! You can review or re-run setup anytime from the left sidebar.`;
+        els.firstTimeSetupModal.classList.remove("hidden");
       }
     } catch (_) {}
   }
@@ -460,6 +458,12 @@
     els.dismissSetupModalBtn.addEventListener("click", () => {
       localStorage.setItem("geloc_setup_seen", "1");
       els.firstTimeSetupModal.classList.add("hidden");
+    });
+  }
+  const openSetupModalLink = document.getElementById("openSetupModalLink");
+  if (openSetupModalLink) {
+    openSetupModalLink.addEventListener("click", () => {
+      localStorage.setItem("geloc_setup_seen", "1");
     });
   }
 
