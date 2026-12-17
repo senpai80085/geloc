@@ -1,0 +1,24 @@
+# Runtime logs and archives
+logs/
+data.txt
+ip.txt
+saved.ip.txt
+targetreport.txt
+cf.log
+
+# Generated web artifacts inside public/
+public/index.php
+public/index.html
+index.php
+index.html
+
+# Downloaded tunnel binary
+cloudflared
+cloudflared.exe
+
+# OS / Editor artifacts
+.DS_Store
+Thumbs.db
+
+# Local planning notes
+.planning/
