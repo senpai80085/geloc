@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Geloc — Operator Dashboard</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-dot"></span>
+      <div>
+        <h1>Geloc Dashboard</h1>
+        <p class="subtitle">Local Operator Console &amp; Telemetry Analytics</p>
+      </div>
+    </div>
+    <div class="topbar-actions">
+      <span id="tunnelBadge" class="badge badge-muted">Local Mode</span>
+      <label class="toggle">
+        <input type="checkbox" id="autoRefresh" checked>
+        <span>Live (2.5s)</span>
+      </label>
+      <a class="btn btn-secondary" href="./api/analytics.php?export=json">Export JSON</a>
+      <a class="btn btn-secondary" href="./api/analytics.php?export=csv">Export CSV</a>
+      <button id="clearLogsBtn" class="btn btn-danger" type="button">Clear Logs</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="panel control-plane">
+      <div class="panel-header">
+        <div>
+          <h2>Control Plane</h2>
+          <p class="subtitle">1. Start Service &rarr; 2. Start Tunnel &amp; Shorten / Copy Link &rarr; 3. Start Tracking</p>
+        </div>
+        <span id="trackingBadge" class="badge badge-amber">Tracking: Paused</span>
+      </div>
+
+      <div class="control-steps">
+        <div class="control-step">
+          <div class="step-title">1. Target Service</div>
+          <div class="step-row">
+            <label class="port-label">Port <input id="servicePortInput" class="port-input" type="number" min="1" max="65535" value="8080"></label>
+            <button id="toggleServiceBtn" class="btn" type="button">Start Service</button>
+          </div>
+          <span id="serviceStatusText" class="subtitle">Stopped</span>
+        </div>
+
+        <div class="control-step">
+          <div class="step-title">2. Tunnel &amp; Share Link</div>
+          <div class="step-row">
+            <button id="toggleTunnelBtn" class="btn btn-secondary" type="button">Start Tunnel</button>
+            <button id="shortenLinkBtn" class="btn btn-secondary" type="button">Shorten Link</button>
+            <button id="copyLinkBtn" class="btn btn-secondary" type="button">Copy Link</button>
+          </div>
+          <input id="activeUrlInput" class="url-display" type="text" readonly placeholder="Start service or tunnel to generate URL...">
+        </div>
+
+        <div class="control-step">
+          <div class="step-title">3. Telemetry Tracking</div>
+          <div class="step-row">
+            <button id="toggleTrackingBtn" class="btn" type="button">Start Tracking</button>
+          </div>
+          <span id="trackingStatusText" class="subtitle">Paused — visits will not be logged until started</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="kpi-grid">
+      <article class="kpi-card">
+        <span class="kpi-label">Unique Visitors</span>
+        <strong id="kpiVisitors" class="kpi-value">0</strong>
+      </article>
+      <article class="kpi-card">
+        <span class="kpi-label">GPS Captures</span>
+        <strong id="kpiGps" class="kpi-value accent-green">0</strong>
+      </article>
+      <article class="kpi-card">
+        <span class="kpi-label">Unique IPs</span>
+        <strong id="kpiIps" class="kpi-value">0</strong>
+      </article>
+      <article class="kpi-card">
+        <span class="kpi-label">Countries</span>
+        <strong id="kpiCountries" class="kpi-value">0</strong>
+      </article>
+      <article class="kpi-card">
+        <span class="kpi-label">Total Events</span>
+        <strong id="kpiEvents" class="kpi-value">0</strong>
+      </article>
+    </section>
+
+    <section class="grid-two">
+      <div class="panel">
+        <div class="panel-header">
+          <h2>Top Countries</h2>
+        </div>
+        <div id="countriesList" class="breakdown-list">
+          <p class="empty">No GeoIP data yet.</p>
+        </div>
+      </div>
+      <div class="panel">
+        <div class="panel-header">
+          <h2>Top ISPs</h2>
+        </div>
+        <div id="ispsList" class="breakdown-list">
+          <p class="empty">No ISP data yet.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-header">
+        <h2>Visitor Sessions</h2>
+        <input id="searchInput" class="search-input" type="search" placeholder="Filter by IP, country, city, ISP, or visitor ID...">
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Visitor ID</th>
+              <th>IP Address</th>
+              <th>Location (GeoIP)</th>
+              <th>ISP</th>
+              <th>GPS Coordinates</th>
+              <th>Status</th>
+              <th>Last Seen</th>
+              <th>Details</th>
+            </tr>
+          </thead>
+          <tbody id="sessionsBody">
+            <tr><td colspan="8" class="empty">Waiting for visitor telemetry...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="sessionDrawer" class="panel drawer hidden">
+      <div class="panel-header">
+        <h2 id="drawerTitle">Session Details</h2>
+        <button id="closeDrawerBtn" class="btn btn-secondary" type="button">Close</button>
+      </div>
+      <div id="drawerContent" class="drawer-grid"></div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-header">
+        <div>
+          <h2>Custom Webpage Upload &amp; Landing Page Manager</h2>
+          <p class="subtitle">Upload any custom <code>.html</code> page — Geloc automatically injects telemetry &amp; high-accuracy location tracking on activation.</p>
+        </div>
+        <span id="activePageBadge" class="badge badge-green">Active: default</span>
+      </div>
+
+      <div id="dropZone" class="drop-zone">
+        <input id="pageFileInput" type="file" accept=".html,.htm" hidden>
+        <p>Drag &amp; drop an <code>.html</code> landing page here, or <button id="browsePageBtn" class="link-btn" type="button">browse file</button> (max 2 MB)</p>
+      </div>
+
+      <div id="pagesList" class="pages-list"></div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-header">
+        <div>
+          <h2>Prerequisites &amp; OS Auto-Setup</h2>
+          <p id="setupOsText" class="subtitle">Detecting OS and installed prerequisites...</p>
+        </div>
+        <div class="step-row">
+          <span id="setupReadyBadge" class="badge badge-muted">Checking...</span>
+          <button id="runSetupBtn" class="btn" type="button">Run Auto-Setup</button>
+        </div>
+      </div>
+      <div id="setupChecks" class="checks-grid"></div>
+      <pre id="setupOutput" class="setup-log hidden"></pre>
+    </section>
+  </main>
+
+  <div id="toast" class="toast hidden"></div>
+  <script src="./app.js"></script>
+</body>
+</html>

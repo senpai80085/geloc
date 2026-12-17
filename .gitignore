@@ -9,8 +9,8 @@ cf.log
 # Generated web artifacts inside public/
 public/index.php
 public/index.html
-index.php
-index.html
+/index.php
+/index.html
 
 # Downloaded tunnel binary
 cloudflared
