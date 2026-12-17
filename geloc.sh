@@ -133,6 +133,16 @@ done
 }
 
 stop() {
+for pidfile in logs/.service.pid logs/.tunnel.pid; do
+  if [[ -f "$pidfile" ]]; then
+    local fpid
+    fpid=$(tr -d ' \r\n' < "$pidfile")
+    if [[ -n "$fpid" ]] && kill -0 "$fpid" > /dev/null 2>&1; then
+      kill -2 "$fpid" > /dev/null 2>&1 || kill "$fpid" > /dev/null 2>&1
+    fi
+    rm -f "$pidfile"
+  fi
+done
 for pid in "$TAIL_PID" "$UI_PID" "$CF_PID" "$PHP_PID"; do
   if [[ -n "$pid" ]] && kill -0 "$pid" > /dev/null 2>&1; then
     kill -2 "$pid" > /dev/null 2>&1 || kill "$pid" > /dev/null 2>&1
@@ -316,6 +326,16 @@ start_php_server "$port"
 start_ui_server
 checkfound
 }
+dashboard_only() {
+printf '%s' "0" > logs/.tracking_enabled
+start_ui_server
+printf "\n\e[1;92m[\e[0m*\e[1;92m] Dashboard-first mode active.\e[0m Open the Dashboard above to start Service, Tunnel, Link & Tracking.\n"
+printf "\e[1;77m    Press Ctrl + C to exit...\e[0m\n"
+while true; do
+  sleep 1
+done
+}
+
 geloc() {
 mkdir -p logs public custom_pages
 for archive in logs/targetreport.txt logs/saved.ip.txt; do
@@ -340,20 +360,15 @@ printf '%s' "$webhook_token" > logs/.webhook_token
 chmod 600 logs/.webhook_token
 php -r 'echo str_replace("__GELOC_TOKEN__", $argv[1], (string) file_get_contents("index_chat.html"));' -- "$webhook_token" > public/index.html
 if [[ "$SERVER_MODE" == "local" ]]; then
+  printf '%s' "1" > logs/.tracking_enabled
   local_server
 elif [[ "$SERVER_MODE" == "tunnel" ]]; then
+  printf '%s' "1" > logs/.tracking_enabled
   cf_server
 elif [[ "$NON_INTERACTIVE" == true ]]; then
-  cf_server
+  dashboard_only
 else
-  default_option_server="Y"
-  read -p $'\n\e[1;93m Do you want to use cloudflared tunnel?\n \e[1;92motherwise it will be run on localhost:8080 [Default is Y] [Y/N]: \e[0m' option_server
-  option_server="${option_server:-${default_option_server}}"
-  if [[ $option_server == "Y" || $option_server == "y" || $option_server == "Yes" || $option_server == "yes" ]]; then
-    cf_server
-  else
-    local_server
-  fi
+  dashboard_only
 fi
 }
 

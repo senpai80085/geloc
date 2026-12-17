@@ -14,6 +14,11 @@ if ($userAgent === null || $userAgent === '') {
 }
 
 $logDir = dirname(__DIR__) . '/logs';
+$trackingFile = $logDir . '/.tracking_enabled';
+if (is_file($trackingFile) && trim((string) file_get_contents($trackingFile)) === '0') {
+    return;
+}
+
 $line = 'IP: ' . $ip . ' [' . $visitorId . ']' . PHP_EOL . ' User-Agent: ' . $userAgent . PHP_EOL;
 append_locked_line($logDir . '/ip.txt', $line);
 append_jsonl_event($logDir, 'visit', $visitorId, [

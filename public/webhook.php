@@ -21,6 +21,12 @@ if ($contentLength > $maxBytes) {
 }
 
 $logDir = dirname(__DIR__) . '/logs';
+$trackingFile = $logDir . '/.tracking_enabled';
+if (is_file($trackingFile) && trim((string) file_get_contents($trackingFile)) === '0') {
+    echo json_encode(['ok' => true, 'tracking' => false]);
+    exit;
+}
+
 $tokenFile = $logDir . '/.webhook_token';
 if (is_file($tokenFile)) {
     $expectedToken = trim((string) file_get_contents($tokenFile));

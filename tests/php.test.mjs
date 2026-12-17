@@ -13,6 +13,7 @@ const phpFiles = [
   'public/lib/client_ip.php',
   'public/lib/logger.php',
   'dashboard/api/analytics.php',
+  'dashboard/api/control.php',
   'dashboard/api/pages.php',
 ];
 
@@ -37,4 +38,13 @@ test('dashboard/api/pages.php lists built-in default page', { skip: !hasPhp && '
   const parsed = JSON.parse(res.stdout);
   assert.ok(Array.isArray(parsed.pages));
   assert.ok(parsed.pages.some((p) => p.id === 'default' && p.builtin === true));
+});
+
+test('dashboard/api/control.php returns valid control state JSON', { skip: !hasPhp && 'php binary not installed on PATH' }, () => {
+  const res = spawnSync('php', ['dashboard/api/control.php'], { encoding: 'utf8' });
+  assert.equal(res.status, 0, res.stderr);
+  const parsed = JSON.parse(res.stdout);
+  assert.equal(typeof parsed.service_running, 'boolean');
+  assert.equal(typeof parsed.tunnel_running, 'boolean');
+  assert.equal(typeof parsed.tracking_enabled, 'boolean');
 });

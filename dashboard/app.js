@@ -24,9 +24,20 @@
     browsePageBtn: document.getElementById("browsePageBtn"),
     pagesList: document.getElementById("pagesList"),
     toast: document.getElementById("toast"),
+    trackingBadge: document.getElementById("trackingBadge"),
+    servicePortInput: document.getElementById("servicePortInput"),
+    toggleServiceBtn: document.getElementById("toggleServiceBtn"),
+    serviceStatusText: document.getElementById("serviceStatusText"),
+    toggleTunnelBtn: document.getElementById("toggleTunnelBtn"),
+    shortenLinkBtn: document.getElementById("shortenLinkBtn"),
+    copyLinkBtn: document.getElementById("copyLinkBtn"),
+    activeUrlInput: document.getElementById("activeUrlInput"),
+    toggleTrackingBtn: document.getElementById("toggleTrackingBtn"),
+    trackingStatusText: document.getElementById("trackingStatusText"),
   };
 
   let latestData = null;
+  let controlState = null;
 
   function showToast(msg) {
     els.toast.textContent = msg;
@@ -308,10 +319,121 @@
     }
   });
 
+  async function controlAction(action, body = {}) {
+    const res = await fetch(`./api/control.php?action=${encodeURIComponent(action)}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      showToast(`Action failed: ${data.error || "unknown error"}`);
+      return null;
+    }
+    renderControlState(data);
+    return data;
+  }
+
+  function renderControlState(state) {
+    controlState = state;
+    if (state.service_port && document.activeElement !== els.servicePortInput) {
+      els.servicePortInput.value = String(state.service_port);
+    }
+
+    if (state.service_running) {
+      els.toggleServiceBtn.textContent = "Stop Service";
+      els.toggleServiceBtn.className = "btn btn-danger";
+      els.serviceStatusText.textContent = `Running on ${state.service_url}`;
+    } else {
+      els.toggleServiceBtn.textContent = "Start Service";
+      els.toggleServiceBtn.className = "btn";
+      els.serviceStatusText.textContent = "Stopped";
+    }
+
+    if (state.tunnel_running) {
+      els.toggleTunnelBtn.textContent = "Stop Tunnel";
+      els.toggleTunnelBtn.className = "btn btn-danger";
+    } else {
+      els.toggleTunnelBtn.textContent = "Start Tunnel";
+      els.toggleTunnelBtn.className = "btn btn-secondary";
+    }
+
+    els.activeUrlInput.value = state.short_url || state.active_url || "";
+
+    if (state.tracking_enabled) {
+      els.trackingBadge.textContent = "Tracking: Active";
+      els.trackingBadge.className = "badge badge-green";
+      els.toggleTrackingBtn.textContent = "Pause Tracking";
+      els.toggleTrackingBtn.className = "btn btn-danger";
+      els.trackingStatusText.textContent = "Active — capturing visits, GeoIP, and GPS";
+    } else {
+      els.trackingBadge.textContent = "Tracking: Paused";
+      els.trackingBadge.className = "badge badge-amber";
+      els.toggleTrackingBtn.textContent = "Start Tracking";
+      els.toggleTrackingBtn.className = "btn";
+      els.trackingStatusText.textContent = "Paused — visits will not be logged until started";
+    }
+  }
+
+  async function refreshControl() {
+    try {
+      const res = await fetch("./api/control.php");
+      if (!res.ok) return;
+      renderControlState(await res.json());
+    } catch (_) {}
+  }
+
+  els.toggleServiceBtn.addEventListener("click", async () => {
+    if (controlState?.service_running) {
+      if (await controlAction("stop_service")) showToast("Service stopped");
+    } else {
+      const port = Number(els.servicePortInput.value || 8080);
+      if (await controlAction("start_service", { port })) showToast(`Service started on port ${port}`);
+    }
+  });
+
+  els.toggleTunnelBtn.addEventListener("click", async () => {
+    if (controlState?.tunnel_running) {
+      if (await controlAction("stop_tunnel")) showToast("Tunnel stopped");
+    } else {
+      showToast("Starting Cloudflare tunnel...");
+      if (await controlAction("start_tunnel")) showToast("Cloudflare tunnel ready");
+    }
+  });
+
+  els.shortenLinkBtn.addEventListener("click", async () => {
+    if (await controlAction("shorten")) showToast("Link shortened");
+  });
+
+  els.copyLinkBtn.addEventListener("click", async () => {
+    const val = els.activeUrlInput.value;
+    if (!val) {
+      showToast("No active URL to copy");
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(val);
+      showToast("Copied link to clipboard");
+    } catch (_) {
+      els.activeUrlInput.select();
+      document.execCommand("copy");
+      showToast("Copied link");
+    }
+  });
+
+  els.toggleTrackingBtn.addEventListener("click", async () => {
+    const next = !(controlState?.tracking_enabled);
+    if (await controlAction("set_tracking", { enabled: next })) {
+      showToast(next ? "Tracking started" : "Tracking paused");
+    }
+  });
+
+  refreshControl();
   refreshAnalytics();
   refreshPages();
   setInterval(() => {
     if (els.autoRefresh.checked) {
+      refreshControl();
       refreshAnalytics();
     }
   }, 2500);
