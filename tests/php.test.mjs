@@ -8,6 +8,7 @@ const hasPhp = phpCheck.status === 0;
 const phpFiles = [
   'template.php',
   'public/ip.php',
+  'public/router.php',
   'public/webhook.php',
   'public/geoip.php',
   'public/lib/client_ip.php',

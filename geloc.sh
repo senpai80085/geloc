@@ -216,7 +216,7 @@ fi
 start_php_server() {
 local port="$1"
 printf "\e[1;92m[\e[0m+\e[1;92m] Starting php server on 127.0.0.1:%s...\n" "$port"
-php -S "127.0.0.1:${port}" -t public > /dev/null 2>&1 &
+php -S "127.0.0.1:${port}" -t public public/router.php > /dev/null 2>&1 &
 PHP_PID=$!
 sleep 0.5
 if ! kill -0 "$PHP_PID" > /dev/null 2>&1; then

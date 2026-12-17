@@ -331,7 +331,7 @@
     });
     const data = await res.json();
     if (!res.ok) {
-      showToast(`Action failed: ${data.error || "unknown error"}`);
+      showToast(data.message || `Action failed: ${data.error || "unknown error"}`);
       return null;
     }
     renderControlState(data);
@@ -406,7 +406,8 @@
   });
 
   els.shortenLinkBtn.addEventListener("click", async () => {
-    if (await controlAction("shorten")) showToast("Link shortened");
+    const res = await controlAction("shorten");
+    if (res) showToast(res.note || "Link shortened");
   });
 
   els.copyLinkBtn.addEventListener("click", async () => {

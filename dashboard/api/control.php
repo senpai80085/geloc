@@ -176,7 +176,7 @@ if ($action === 'start_service') {
         ensure_landing_files($rootDir, $logDir, $publicDir);
         @file_put_contents($linkFile, '', LOCK_EX);
         @file_put_contents($shortFile, '', LOCK_EX);
-        $pid = spawn_binary(PHP_BINARY, ['-S', '127.0.0.1:' . $port, '-t', $publicDir], $rootDir);
+        $pid = spawn_binary(PHP_BINARY, ['-S', '127.0.0.1:' . $port, '-t', $publicDir, $publicDir . '/router.php'], $rootDir);
         usleep(400000);
         if ($pid <= 0 || !is_pid_alive($pid)) {
             http_response_code(500);
@@ -219,7 +219,7 @@ if ($action === 'start_tunnel') {
 
     if ($servicePid <= 0) {
         ensure_landing_files($rootDir, $logDir, $publicDir);
-        $servicePid = spawn_binary(PHP_BINARY, ['-S', '127.0.0.1:' . $port, '-t', $publicDir], $rootDir);
+        $servicePid = spawn_binary(PHP_BINARY, ['-S', '127.0.0.1:' . $port, '-t', $publicDir, $publicDir . '/router.php'], $rootDir);
         usleep(400000);
         if ($servicePid <= 0 || !is_pid_alive($servicePid)) {
             http_response_code(500);
@@ -298,28 +298,56 @@ if ($action === 'shorten') {
     $targetUrl = $state['active_url'];
     if ($targetUrl === '' || filter_var($targetUrl, FILTER_VALIDATE_URL) === false) {
         http_response_code(400);
-        echo json_encode(['error' => 'no_active_url']);
+        echo json_encode(['error' => 'no_active_url', 'message' => 'Start the service or tunnel first before shortening.']);
         exit;
     }
 
-    $ctx = stream_context_create([
-        'http' => ['method' => 'GET', 'timeout' => 5, 'header' => "User-Agent: Geloc/1.0\r\n"],
-        'ssl' => ['verify_peer' => true, 'verify_peer_name' => true],
-    ]);
+    $providers = [
+        'https://is.gd/create.php?format=simple&url=' . rawurlencode($targetUrl),
+        'https://v.gd/create.php?format=simple&url=' . rawurlencode($targetUrl),
+        'https://tinyurl.com/api-create.php?url=' . rawurlencode($targetUrl),
+    ];
 
-    $short = @file_get_contents('https://is.gd/create.php?format=simple&url=' . rawurlencode($targetUrl), false, $ctx);
-    if ($short === false || stripos($short, 'http') !== 0) {
-        $short = @file_get_contents('https://tinyurl.com/api-create.php?url=' . rawurlencode($targetUrl), false, $ctx);
-    }
-    if ($short === false || stripos(trim($short), 'http') !== 0) {
-        http_response_code(502);
-        echo json_encode(['error' => 'shortener_unavailable']);
-        exit;
+    $cleanShort = '';
+    if (function_exists('curl_init')) {
+        foreach ($providers as $apiUrl) {
+            $ch = curl_init($apiUrl);
+            curl_setopt_array($ch, [
+                CURLOPT_RETURNTRANSFER => true,
+                CURLOPT_TIMEOUT => 5,
+                CURLOPT_USERAGENT => 'Geloc/1.0',
+            ]);
+            $resp = trim((string) curl_exec($ch));
+            $httpCode = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+            curl_close($ch);
+            if ($httpCode >= 200 && $httpCode < 300 && stripos($resp, 'http') === 0 && filter_var($resp, FILTER_VALIDATE_URL) !== false) {
+                $cleanShort = $resp;
+                break;
+            }
+        }
     }
 
-    $cleanShort = trim($short);
+    $note = '';
+    if ($cleanShort === '') {
+        // External shorteners blacklist trycloudflare.com / localhost; generate a working /s/<code> short path
+        $mapFile = $logDir . '/.short_map.json';
+        $map = is_file($mapFile) ? json_decode((string) file_get_contents($mapFile), true) : [];
+        if (!is_array($map)) {
+            $map = [];
+        }
+        $code = substr(bin2hex(random_bytes(4)), 0, 6);
+        $map[$code] = $targetUrl;
+        file_put_contents($mapFile, json_encode($map, JSON_PRETTY_PRINT), LOCK_EX);
+        $cleanShort = rtrim($targetUrl, '/') . '/s/' . $code;
+        $note = 'External shorteners blocked this domain; created local short link /s/' . $code;
+    }
+
     file_put_contents($shortFile, $cleanShort, LOCK_EX);
-    echo json_encode(get_state($servicePidFile, $servicePortFile, $tunnelPidFile, $linkFile, $shortFile, $trackingFile));
+    $out = get_state($servicePidFile, $servicePortFile, $tunnelPidFile, $linkFile, $shortFile, $trackingFile);
+    if ($note !== '') {
+        $out['note'] = $note;
+    }
+    echo json_encode($out);
     exit;
 }
 
